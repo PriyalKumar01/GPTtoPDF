@@ -1289,9 +1289,9 @@ fun PptToPdfStudioScreen(
                 }
             } catch (_: Exception) { null } ?: uri.lastPathSegment?.substringAfterLast("/") ?: "Presentation.pptx"
 
-            selectedDocName = realName
-            customDocName = realName.substringBeforeLast(".")
-                .replace(Regex("^document_\\d+_"), "")
+            val cleanDisplayName = realName.replace(Regex("^document_\\d+_"), "")
+            selectedDocName = cleanDisplayName
+            customDocName = cleanDisplayName.substringBeforeLast(".")
                 .ifBlank { "Academic_Document" }
             generatedPdfFile = null
             parsedSlides = emptyList()
@@ -1703,14 +1703,69 @@ fun PptToPdfStudioScreen(
                                     }
                                 }
                             } else {
-                                // Body paragraphs for presentation slides
-                                for (para in slide.paragraphs.take(12)) {
-                                    Row(
+                                if (slide.cards.isNotEmpty()) {
+                                    Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text("•", color = Color(0xFF059669), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                        Text(para, fontSize = 11.5.sp, color = Color(0xFF334155), lineHeight = 16.sp)
+                                        slide.cards.chunked(2).forEach { rowCards ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                rowCards.forEach { c ->
+                                                    Card(
+                                                        shape = RoundedCornerShape(4.dp),
+                                                        border = androidx.compose.foundation.BorderStroke(
+                                                            1.dp,
+                                                            if (c.borderColorArgb != null) Color(c.borderColorArgb) else Color(0xFFCBD5E1)
+                                                        ),
+                                                        colors = CardDefaults.cardColors(
+                                                            containerColor = if (c.bgColorArgb != null) Color(c.bgColorArgb) else Color(0xFFF8FAFC)
+                                                        ),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Column(modifier = Modifier.padding(8.dp)) {
+                                                            if (c.title.isNotBlank()) {
+                                                                Text(
+                                                                    text = c.title,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    fontSize = 11.sp,
+                                                                    color = if (c.textColorArgb != null) Color(c.textColorArgb) else Color(0xFF0F172A)
+                                                                )
+                                                                Spacer(modifier = Modifier.height(2.dp))
+                                                            }
+                                                            c.lines.forEach { line ->
+                                                                Text(
+                                                                    text = line,
+                                                                    fontSize = 9.5.sp,
+                                                                    color = if (c.textColorArgb != null) Color(c.textColorArgb) else Color(0xFF475569),
+                                                                    lineHeight = 13.sp
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (rowCards.size == 1) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    // Body paragraphs for presentation slides
+                                    for (para in slide.paragraphs.take(12)) {
+                                        val isBullet = para.startsWith("•") || para.startsWith("-") || para.matches(Regex("^\\d+\\..*"))
+                                        val cleanPara = if (para.startsWith("•") || para.startsWith("-")) para.substring(1).trim() else para
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            if (isBullet) {
+                                                Text("•", color = Color(0xFF059669), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            }
+                                            Text(cleanPara, fontSize = 11.5.sp, color = Color(0xFF334155), lineHeight = 16.sp)
+                                        }
                                     }
                                 }
 
@@ -1887,7 +1942,7 @@ fun PptToPdfStudioScreen(
         val isDocType = parsedSlides.any { it.isDocumentPage }
         val isSheetType = parsedSlides.any { it.isSpreadsheetPage }
         val modalTitle = if (isDocType) "Document PDF Ready" else if (isSheetType) "Spreadsheet PDF Ready" else "Presentation PDF Ready"
-        val modalTagline = if (isDocType) "Word document converted cleanly to A4 PDF" else if (isSheetType) "Spreadsheet converted with clean table grid" else "Slides converted to academic PDF"
+        val modalTagline = if (isDocType) "Word Document Converted to PDF" else if (isSheetType) "Spreadsheet Converted to PDF" else "Presentation Converted to PDF"
 
         ProfessionalPdfSuccessDialog(
             pdfFile = pptPdf,

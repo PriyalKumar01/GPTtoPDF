@@ -2588,7 +2588,7 @@ fun PdfToolsTabContent(
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF2563EB))
                                     Spacer(modifier = Modifier.width(3.dp))
-                                    Text("+ Add More", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                                    Text("Add More", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
                                 }
                             }
 

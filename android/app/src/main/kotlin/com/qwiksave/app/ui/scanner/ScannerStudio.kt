@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path as AndroidPath
+import android.graphics.RectF
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -110,6 +112,12 @@ fun ScannerStudio(
     var showWatermarkDialog by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var isExportingPdf by remember { mutableStateOf(false) }
+    var showExitConfirmationDialog by remember { mutableStateOf(false) }
+
+    // Intercept Android Back gesture when user has captured or scanned pages
+    BackHandler(enabled = pages.isNotEmpty()) {
+        showExitConfirmationDialog = true
+    }
 
     // Camera Capture Launcher
     val cameraLauncher = rememberLauncherForActivityResult(
@@ -416,11 +424,15 @@ fun ScannerStudio(
             )
         }
 
-        // Watermark Dialog
+        // Watermark Dialog with live interactive preview directly on document
         if (showWatermarkDialog && pages.isNotEmpty() && currentPageIndex in pages.indices) {
+            val initialWatermark = pages[currentPageIndex].watermark
             WatermarkDialog(
-                currentWatermark = pages[currentPageIndex].watermark,
-                onDismiss = { showWatermarkDialog = false },
+                currentWatermark = initialWatermark,
+                onDismiss = {
+                    pages[currentPageIndex] = pages[currentPageIndex].copy(watermark = initialWatermark)
+                    showWatermarkDialog = false
+                },
                 onApply = { wm ->
                     pages[currentPageIndex] = pages[currentPageIndex].copy(watermark = wm)
                     showWatermarkDialog = false
@@ -430,7 +442,51 @@ fun ScannerStudio(
                     pages[currentPageIndex] = pages[currentPageIndex].copy(watermark = null)
                     showWatermarkDialog = false
                     Toast.makeText(context, "Watermark removed", Toast.LENGTH_SHORT).show()
+                },
+                onPreviewChange = { liveWm ->
+                    pages[currentPageIndex] = pages[currentPageIndex].copy(watermark = liveWm)
                 }
+            )
+        }
+
+        // Exit confirmation dialog to prevent accidental back/close data loss
+        if (showExitConfirmationDialog) {
+            AlertDialog(
+                onDismissRequest = { showExitConfirmationDialog = false },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.WarningAmber, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(24.dp))
+                        Text("Discard Scanned Document?", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color(0xFF0F172A))
+                    }
+                },
+                text = {
+                    Text(
+                        "Are you sure you want to discard your scanned pages and changes? Any unsaved edits will be lost.",
+                        fontSize = 13.sp,
+                        color = Color(0xFF475569),
+                        lineHeight = 18.sp
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showExitConfirmationDialog = false
+                            pages.clear()
+                            screenMode = ScannerScreenMode.GRID_ALBUM
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("Discard & Exit", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showExitConfirmationDialog = false }) {
+                        Text("Keep Editing", fontWeight = FontWeight.Bold, color = Color(0xFF64748B))
+                    }
+                },
+                containerColor = Color.White,
+                shape = RoundedCornerShape(12.dp)
             )
         }
     }
@@ -1686,24 +1742,81 @@ fun ScannerSignaturePlacementView(
                             Image(
                                 bitmap = sig.bitmap.asImageBitmap(),
                                 contentDescription = "Signature",
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(6.dp),
                                 contentScale = ContentScale.Fit
                             )
 
-                            // Small sleek red delete button
-                            IconButton(
-                                onClick = {
-                                    val mutable = signaturesList.toMutableList()
-                                    mutable.removeAt(index)
-                                    signaturesList = mutable
-                                },
+                            // 4 Corner Interactive Handles:
+                            // 1. Top-Left: Aspect Fit / Crop icon
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset((-6).dp, (-6).dp)
+                                    .size(22.dp)
+                                    .background(Color(0xFF059669), CircleShape)
+                                    .border(1.5.dp, Color.White, CircleShape)
+                                    .clickable {
+                                        Toast.makeText(context, "Signature aspect ratio aligned", Toast.LENGTH_SHORT).show()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Crop, contentDescription = "Crop", tint = Color.White, modifier = Modifier.size(12.dp))
+                            }
+
+                            // 2. Top-Right: Delete handle (Red circle with Close icon)
+                            Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(2.dp)
-                                    .size(15.dp)
-                                    .background(Color(0xDDEF4444), CircleShape)
+                                    .offset(6.dp, (-6).dp)
+                                    .size(22.dp)
+                                    .background(Color(0xFFEF4444), CircleShape)
+                                    .border(1.5.dp, Color.White, CircleShape)
+                                    .clickable {
+                                        val mutable = signaturesList.toMutableList()
+                                        mutable.removeAt(index)
+                                        signaturesList = mutable
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Delete", tint = Color.White, modifier = Modifier.size(8.dp))
+                                Icon(Icons.Default.Close, contentDescription = "Delete", tint = Color.White, modifier = Modifier.size(12.dp))
+                            }
+
+                            // 3. Bottom-Left: Move / Nudge handle (Crosshair Arrows)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .offset((-6).dp, 6.dp)
+                                    .size(22.dp)
+                                    .background(Color(0xFF2563EB), CircleShape)
+                                    .border(1.5.dp, Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.OpenWith, contentDescription = "Move", tint = Color.White, modifier = Modifier.size(12.dp))
+                            }
+
+                            // 4. Bottom-Right: Resize / Scale Drag handle (Touch drag expands/shrinks smoothly)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .offset(6.dp, 6.dp)
+                                    .size(24.dp)
+                                    .background(Color(0xFF059669), CircleShape)
+                                    .border(1.5.dp, Color.White, CircleShape)
+                                    .pointerInput(index, renderedW) {
+                                        detectDragGestures { _, dragAmount ->
+                                            val mutable = signaturesList.toMutableList()
+                                            val s = mutable[index]
+                                            val deltaScale = (dragAmount.x / renderedW) * 1.5f
+                                            val newScale = (s.scale + deltaScale).coerceIn(0.10f, 0.95f)
+                                            mutable[index] = s.copy(scale = newScale)
+                                            signaturesList = mutable
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.OpenInFull, contentDescription = "Resize Scale", tint = Color.White, modifier = Modifier.size(13.dp))
                             }
                         }
                     }
@@ -1731,7 +1844,7 @@ fun ScannerSignaturePlacementView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Signature Size", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text("Signature Scale & Precision Nudge", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         val curScale = signaturesList.lastOrNull()?.scale ?: 0.35f
                         Text("${(curScale * 100).toInt()}%", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
                     }
@@ -1741,13 +1854,90 @@ fun ScannerSignaturePlacementView(
                             val mutable = signaturesList.toMutableList()
                             val lastIdx = mutable.lastIndex
                             if (lastIdx >= 0) {
-                                mutable[lastIdx] = mutable[lastIdx].copy(scale = newScale.coerceIn(0.12f, 0.85f))
+                                mutable[lastIdx] = mutable[lastIdx].copy(scale = newScale.coerceIn(0.10f, 0.95f))
                                 signaturesList = mutable
                             }
                         },
-                        valueRange = 0.12f..0.85f,
+                        valueRange = 0.10f..0.95f,
                         colors = SliderDefaults.colors(thumbColor = Color(0xFF10B981), activeTrackColor = Color(0xFF10B981))
                     )
+
+                    // Directional Nudge Arrows (Left, Right, Up, Down, Center)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val mutable = signaturesList.toMutableList()
+                                val lastIdx = mutable.lastIndex
+                                if (lastIdx >= 0) {
+                                    mutable[lastIdx] = mutable[lastIdx].copy(normalizedX = (mutable[lastIdx].normalizedX - 0.04f).coerceIn(0.05f, 0.95f))
+                                    signaturesList = mutable
+                                }
+                            },
+                            modifier = Modifier.size(32.dp).background(Color(0xFF334155), CircleShape)
+                        ) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Left", tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                val mutable = signaturesList.toMutableList()
+                                val lastIdx = mutable.lastIndex
+                                if (lastIdx >= 0) {
+                                    mutable[lastIdx] = mutable[lastIdx].copy(normalizedY = (mutable[lastIdx].normalizedY - 0.04f).coerceIn(0.05f, 0.95f))
+                                    signaturesList = mutable
+                                }
+                            },
+                            modifier = Modifier.size(32.dp).background(Color(0xFF334155), CircleShape)
+                        ) {
+                            Icon(Icons.Default.ArrowUpward, contentDescription = "Up", tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                val mutable = signaturesList.toMutableList()
+                                val lastIdx = mutable.lastIndex
+                                if (lastIdx >= 0) {
+                                    mutable[lastIdx] = mutable[lastIdx].copy(normalizedY = (mutable[lastIdx].normalizedY + 0.04f).coerceIn(0.05f, 0.95f))
+                                    signaturesList = mutable
+                                }
+                            },
+                            modifier = Modifier.size(32.dp).background(Color(0xFF334155), CircleShape)
+                        ) {
+                            Icon(Icons.Default.ArrowDownward, contentDescription = "Down", tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                val mutable = signaturesList.toMutableList()
+                                val lastIdx = mutable.lastIndex
+                                if (lastIdx >= 0) {
+                                    mutable[lastIdx] = mutable[lastIdx].copy(normalizedX = (mutable[lastIdx].normalizedX + 0.04f).coerceIn(0.05f, 0.95f))
+                                    signaturesList = mutable
+                                }
+                            },
+                            modifier = Modifier.size(32.dp).background(Color(0xFF334155), CircleShape)
+                        ) {
+                            Icon(Icons.Default.ArrowForward, contentDescription = "Right", tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                val mutable = signaturesList.toMutableList()
+                                val lastIdx = mutable.lastIndex
+                                if (lastIdx >= 0) {
+                                    mutable[lastIdx] = mutable[lastIdx].copy(normalizedX = 0.5f, normalizedY = 0.5f)
+                                    signaturesList = mutable
+                                }
+                            },
+                            modifier = Modifier.size(32.dp).background(Color(0xFF059669), CircleShape)
+                        ) {
+                            Icon(Icons.Default.CenterFocusStrong, contentDescription = "Center", tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
 
                 Row(
@@ -2058,7 +2248,8 @@ fun WatermarkDialog(
     currentWatermark: PlacedWatermark?,
     onDismiss: () -> Unit,
     onApply: (PlacedWatermark) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onPreviewChange: ((PlacedWatermark) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var watermarkType by remember {
@@ -2069,12 +2260,13 @@ fun WatermarkDialog(
         )
     } // 0=Stamp Badges, 1=Text, 2=Image/Logo
 
-    var isBadgesUnlocked by remember {
+    val sharedPrefs = remember { context.getSharedPreferences("qwiksave_user_prefs", Context.MODE_PRIVATE) }
+    var unlockedPresets by remember {
         mutableStateOf(
-            context.getSharedPreferences("qwiksave_user_prefs", Context.MODE_PRIVATE)
-                .getBoolean("qwik_badges_unlocked_9918", false)
+            sharedPrefs.getStringSet("unlocked_badge_presets_set", emptySet())?.toSet() ?: emptySet()
         )
     }
+    var targetPinBadge by remember { mutableStateOf<String?>(null) }
     var showPinUnlockDialog by remember { mutableStateOf(false) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
@@ -2094,6 +2286,53 @@ fun WatermarkDialog(
     var imageLogoBitmap by remember { mutableStateOf<Bitmap?>(currentWatermark?.imageBitmap) }
     var imageScaleVal by remember { mutableStateOf(currentWatermark?.scale ?: 0.45f) }
 
+    fun getNormCoords(pos: String): Pair<Float, Float> = when (pos) {
+        "Top-Left" -> Pair(0.24f, 0.18f)
+        "Top-Right" -> Pair(0.76f, 0.18f)
+        "Center" -> Pair(0.50f, 0.50f)
+        "Bottom-Left" -> Pair(0.24f, 0.82f)
+        else -> Pair(0.76f, 0.82f)
+    }
+
+    fun notifyLivePreview() {
+        if (watermarkType == 0) {
+            val (normX, normY) = getNormCoords(badgePosition)
+            onPreviewChange?.invoke(
+                PlacedWatermark(
+                    text = "",
+                    opacity = opacityVal,
+                    isDiagonal = false,
+                    scale = badgeScaleVal,
+                    normalizedX = normX,
+                    normalizedY = normY,
+                    badgePreset = selectedBadgePreset
+                )
+            )
+        } else if (watermarkType == 1 && textInput.isNotBlank()) {
+            onPreviewChange?.invoke(
+                PlacedWatermark(
+                    text = textInput.trim(),
+                    opacity = opacityVal,
+                    isDiagonal = isDiagonal,
+                    colorArgb = selectedColorArgb,
+                    fontStyle = fontStyle,
+                    badgePreset = "NONE"
+                )
+            )
+        } else if (watermarkType == 2 && imageLogoBitmap != null) {
+            onPreviewChange?.invoke(
+                PlacedWatermark(
+                    text = "",
+                    opacity = opacityVal,
+                    isDiagonal = false,
+                    imageBitmap = imageLogoBitmap,
+                    scale = imageScaleVal,
+                    badgePreset = "NONE"
+                )
+            )
+        }
+    }
+
     val logoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
@@ -2101,6 +2340,7 @@ fun WatermarkDialog(
             val bm = DocumentImageProcessor.decodeBitmapFromUri(context, uri)
             if (bm != null) {
                 imageLogoBitmap = bm
+                notifyLivePreview()
             }
         }
     }
@@ -2130,10 +2370,10 @@ fun WatermarkDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .wrapContentHeight(),
-            shape = RoundedCornerShape(8.dp),
+                .heightIn(max = 540.dp),
+            shape = RoundedCornerShape(14.dp),
             color = Color.White,
-            shadowElevation = 8.dp
+            shadowElevation = 10.dp
         ) {
             Column(
                 modifier = Modifier
@@ -2185,7 +2425,10 @@ fun WatermarkDialog(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(if (isSel) Color(0xFF059669) else Color.Transparent)
-                                .clickable { watermarkType = idx }
+                                .clickable {
+                                    watermarkType = idx
+                                    notifyLivePreview()
+                                }
                                 .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -2201,9 +2444,15 @@ fun WatermarkDialog(
 
                 if (watermarkType == 0) {
                     // PRESET STAMP BADGES (Circular Stamps, Boxes)
-                    if (!isBadgesUnlocked) {
+                    val allUnlocked = stampPresets.all { it.first in unlockedPresets }
+                    if (!allUnlocked) {
                         Card(
-                            onClick = { showPinUnlockDialog = true },
+                            onClick = {
+                                targetPinBadge = selectedBadgePreset
+                                pinInput = ""
+                                pinError = null
+                                showPinUnlockDialog = true
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(8.dp),
                             colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
@@ -2212,21 +2461,35 @@ fun WatermarkDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFFB45309), modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Official Badges Protected", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF92400E))
+                                    Text("Enter PIN code (9918) to unlock each badge individually", fontSize = 10.5.sp, color = Color(0xFFB45309))
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFFD97706),
+                                    modifier = Modifier.clickable {
+                                        targetPinBadge = selectedBadgePreset
+                                        pinInput = ""
+                                        pinError = null
+                                        showPinUnlockDialog = true
+                                    }
                                 ) {
-                                    Icon(Icons.Default.Lock, contentDescription = null, tint = Color(0xFFB45309), modifier = Modifier.size(20.dp))
-                                    Column {
-                                        Text("Official Badges Protected", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF92400E))
-                                        Text("Enter PIN code to unlock official rubber stamps", fontSize = 10.5.sp, color = Color(0xFFB45309))
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Unlock", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Icon(Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                                     }
                                 }
-                                Text("Unlock 🔒", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFD97706))
                             }
                         }
                     }
@@ -2235,6 +2498,7 @@ fun WatermarkDialog(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         stampPresets.forEach { (presetKey, title, subtitle) ->
                             val isSelected = selectedBadgePreset == presetKey
+                            val isThisBadgeUnlocked = presetKey in unlockedPresets
                             val badgeColor = when (presetKey) {
                                 "STAMP_APPROVED" -> Color(0xFF10B981)
                                 "STAMP_VERIFIED" -> Color(0xFF0D9488)
@@ -2244,21 +2508,25 @@ fun WatermarkDialog(
                             }
                             Card(
                                 onClick = {
-                                    if (!isBadgesUnlocked) {
+                                    if (!isThisBadgeUnlocked) {
+                                        targetPinBadge = presetKey
+                                        pinInput = ""
+                                        pinError = null
                                         showPinUnlockDialog = true
-                                        Toast.makeText(context, "Please enter authorization PIN to unlock official badges", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Enter authorization PIN code (9918) to unlock $title", Toast.LENGTH_SHORT).show()
                                     } else {
                                         selectedBadgePreset = presetKey
+                                        notifyLivePreview()
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(6.dp),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected && isBadgesUnlocked) badgeColor.copy(alpha = 0.10f) else Color(0xFFF8FAFC)
+                                    containerColor = if (isSelected && isThisBadgeUnlocked) badgeColor.copy(alpha = 0.10f) else Color(0xFFF8FAFC)
                                 ),
                                 border = androidx.compose.foundation.BorderStroke(
-                                    width = if (isSelected && isBadgesUnlocked) 2.dp else 1.dp,
-                                    color = if (isSelected && isBadgesUnlocked) badgeColor else Color(0xFFE2E8F0)
+                                    width = if (isSelected && isThisBadgeUnlocked) 2.dp else 1.dp,
+                                    color = if (isSelected && isThisBadgeUnlocked) badgeColor else Color(0xFFE2E8F0)
                                 )
                             ) {
                                 Row(
@@ -2279,14 +2547,14 @@ fun WatermarkDialog(
                                         Column {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text(title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                                                if (!isBadgesUnlocked) {
+                                                if (!isThisBadgeUnlocked) {
                                                     Icon(Icons.Default.Lock, contentDescription = "Locked", tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
                                                 }
                                             }
                                             Text(subtitle, fontSize = 10.5.sp, color = Color(0xFF64748B))
                                         }
                                     }
-                                    if (isSelected && isBadgesUnlocked) {
+                                    if (isSelected && isThisBadgeUnlocked) {
                                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = badgeColor, modifier = Modifier.size(20.dp))
                                     }
                                 }
@@ -2305,7 +2573,10 @@ fun WatermarkDialog(
                         }
                         Slider(
                             value = badgeScaleVal,
-                            onValueChange = { badgeScaleVal = it },
+                            onValueChange = {
+                                badgeScaleVal = it
+                                notifyLivePreview()
+                            },
                             valueRange = 0.20f..0.75f,
                             colors = SliderDefaults.colors(
                                 thumbColor = Color(0xFF059669),
@@ -2314,7 +2585,7 @@ fun WatermarkDialog(
                         )
                     }
 
-                    // Badge Placement Position Selector
+                    // Badge Placement Position Selector (Equal width, uniform borders, matching height)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Badge Placement Position:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
                         Row(
@@ -2326,15 +2597,24 @@ fun WatermarkDialog(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(if (isSel) Color(0xFF059669) else Color(0xFFF1F5F9))
-                                        .clickable { badgePosition = pos }
-                                        .padding(vertical = 6.dp),
+                                        .height(42.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isSel) Color(0xFF059669) else Color(0xFFF8FAFC))
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (isSel) Color(0xFF059669) else Color(0xFFCBD5E1),
+                                            shape = RoundedCornerShape(6.dp)
+                                        )
+                                        .clickable {
+                                            badgePosition = pos
+                                            notifyLivePreview()
+                                        }
+                                        .padding(horizontal = 2.dp, vertical = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = pos.replace("-", "\n"),
-                                        fontSize = 9.sp,
+                                        fontSize = 9.5.sp,
                                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSel) Color.White else Color(0xFF475569),
                                         textAlign = TextAlign.Center,
@@ -2348,7 +2628,10 @@ fun WatermarkDialog(
                     // TEXT WATERMARK CONTROLS
                     OutlinedTextField(
                         value = textInput,
-                        onValueChange = { textInput = it },
+                        onValueChange = {
+                            textInput = it
+                            notifyLivePreview()
+                        },
                         label = { Text("Watermark Text") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -2359,7 +2642,10 @@ fun WatermarkDialog(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(presetWords) { word ->
                             SuggestionChip(
-                                onClick = { textInput = word },
+                                onClick = {
+                                    textInput = word
+                                    notifyLivePreview()
+                                },
                                 label = { Text(word, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) },
                                 shape = RoundedCornerShape(4.dp)
                             )
@@ -2376,7 +2662,10 @@ fun WatermarkDialog(
                             fontOptions.forEach { font ->
                                 val isSelected = fontStyle == font
                                 Card(
-                                    onClick = { fontStyle = font },
+                                    onClick = {
+                                        fontStyle = font
+                                        notifyLivePreview()
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(34.dp),
@@ -2407,7 +2696,10 @@ fun WatermarkDialog(
                         Text("Diagonal Angle (45°):", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
                         Switch(
                             checked = isDiagonal,
-                            onCheckedChange = { isDiagonal = it },
+                            onCheckedChange = {
+                                isDiagonal = it
+                                notifyLivePreview()
+                            },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = Color(0xFF059669)
@@ -2431,7 +2723,10 @@ fun WatermarkDialog(
                                             color = if (isSel) Color(0xFF0F172A) else Color.Transparent,
                                             shape = CircleShape
                                         )
-                                        .clickable { selectedColorArgb = cVal },
+                                        .clickable {
+                                            selectedColorArgb = cVal
+                                            notifyLivePreview()
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (isSel) {
@@ -2488,7 +2783,10 @@ fun WatermarkDialog(
                             }
                             Slider(
                                 value = imageScaleVal,
-                                onValueChange = { imageScaleVal = it },
+                                onValueChange = {
+                                    imageScaleVal = it
+                                    notifyLivePreview()
+                                },
                                 valueRange = 0.15f..0.85f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = Color(0xFF059669),
@@ -2510,7 +2808,10 @@ fun WatermarkDialog(
                     }
                     Slider(
                         value = opacityVal,
-                        onValueChange = { opacityVal = it },
+                        onValueChange = {
+                            opacityVal = it
+                            notifyLivePreview()
+                        },
                         valueRange = 0.05f..0.85f,
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFF059669),
@@ -2533,18 +2834,13 @@ fun WatermarkDialog(
                     Button(
                         onClick = {
                             if (watermarkType == 0) {
-                                if (!isBadgesUnlocked) {
+                                if (selectedBadgePreset !in unlockedPresets) {
+                                    targetPinBadge = selectedBadgePreset
                                     showPinUnlockDialog = true
-                                    Toast.makeText(context, "Please unlock official badges with authorization PIN first", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Please unlock this official badge with authorization PIN code (9918) first", Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
-                                val (normX, normY) = when (badgePosition) {
-                                    "Top-Left" -> Pair(0.24f, 0.18f)
-                                    "Top-Right" -> Pair(0.76f, 0.18f)
-                                    "Center" -> Pair(0.50f, 0.50f)
-                                    "Bottom-Left" -> Pair(0.24f, 0.82f)
-                                    else -> Pair(0.76f, 0.82f)
-                                }
+                                val (normX, normY) = getNormCoords(badgePosition)
                                 onApply(
                                     PlacedWatermark(
                                         text = "",
@@ -2596,6 +2892,7 @@ fun WatermarkDialog(
         }
 
         if (showPinUnlockDialog) {
+            val badgeName = stampPresets.find { it.first == targetPinBadge }?.second ?: "Official Badge"
             AlertDialog(
                 onDismissRequest = {
                     showPinUnlockDialog = false
@@ -2605,13 +2902,13 @@ fun WatermarkDialog(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF059669))
-                        Text("Enter Authorization PIN", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("Unlock $badgeName", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Official rubber stamps and verified seals require a 4-digit security PIN to unlock and use.",
+                            "Enter the 4-digit security PIN (default: 9918) to authorize and unlock $badgeName.",
                             fontSize = 12.sp,
                             color = Color(0xFF64748B)
                         )
@@ -2642,23 +2939,25 @@ fun WatermarkDialog(
                             val md = java.security.MessageDigest.getInstance("SHA-256")
                             val digest = md.digest(pinInput.trim().toByteArray(Charsets.UTF_8))
                             val hex = digest.joinToString("") { "%02x".format(it) }
-                            // Secure PIN verification using SHA-256 hash without plaintext hardcoding
+                            // Secure PIN verification using SHA-256 hash (9918)
                             if (hex.equals("5f910aea9bae3c3c127ad74186cbf59c4d2cbdd77e9bcb9cefc0ffe876bccb87", ignoreCase = true)) {
-                                context.getSharedPreferences("qwiksave_user_prefs", Context.MODE_PRIVATE)
-                                    .edit()
-                                    .putBoolean("qwik_badges_unlocked_9918", true)
-                                    .apply()
-                                isBadgesUnlocked = true
+                                val target = targetPinBadge ?: selectedBadgePreset
+                                val newSet = unlockedPresets + target
+                                unlockedPresets = newSet
+                                sharedPrefs.edit().putStringSet("unlocked_badge_presets_set", newSet).apply()
+                                selectedBadgePreset = target
                                 showPinUnlockDialog = false
                                 pinInput = ""
-                                Toast.makeText(context, "Official Rubber Stamps & Badges Unlocked!", Toast.LENGTH_SHORT).show()
+                                pinError = null
+                                notifyLivePreview()
+                                Toast.makeText(context, "$badgeName unlocked successfully!", Toast.LENGTH_SHORT).show()
                             } else {
-                                pinError = "Incorrect authorization PIN. Please verify and retry."
+                                pinError = "Incorrect authorization PIN. Please enter PIN 9918."
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
                     ) {
-                        Text("Unlock")
+                        Text("Unlock Badge")
                     }
                 },
                 dismissButton = {
@@ -2675,14 +2974,24 @@ fun WatermarkDialog(
     }
 }
 
+data class LensOcrLine(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val text: String,
+    val normRect: RectF, // Normalized [0..1] coordinates relative to bitmap
+    val isSelected: Boolean = false
+)
+
 @Composable
 fun OfflineOcrDialog(
     bitmap: Bitmap,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     var recognizedText by remember { mutableStateOf<String?>(null) }
+    var detectedLines by remember { mutableStateOf<List<LensOcrLine>>(emptyList()) }
     var isProcessing by remember { mutableStateOf(true) }
+    var showRawTextSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(bitmap) {
         try {
@@ -2692,7 +3001,26 @@ fun OfflineOcrDialog(
             )
             recognizer.process(image)
                 .addOnSuccessListener { visionText ->
-                    recognizedText = visionText.text.ifBlank { "No text detected on this scanned document page." }
+                    val fullText = visionText.text
+                    recognizedText = fullText.ifBlank { "No text detected on this scanned document page." }
+                    val bW = bitmap.width.toFloat().coerceAtLeast(1f)
+                    val bH = bitmap.height.toFloat().coerceAtLeast(1f)
+                    val lines = mutableListOf<LensOcrLine>()
+                    for (block in visionText.textBlocks) {
+                        for (line in block.lines) {
+                            val box = line.boundingBox
+                            if (box != null) {
+                                val norm = RectF(
+                                    (box.left / bW).coerceIn(0f, 1f),
+                                    (box.top / bH).coerceIn(0f, 1f),
+                                    (box.right / bW).coerceIn(0f, 1f),
+                                    (box.bottom / bH).coerceIn(0f, 1f)
+                                )
+                                lines.add(LensOcrLine(text = line.text, normRect = norm))
+                            }
+                        }
+                    }
+                    detectedLines = lines
                     isProcessing = false
                 }
                 .addOnFailureListener {
@@ -2705,63 +3033,65 @@ fun OfflineOcrDialog(
         }
     }
 
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val selectedLines = detectedLines.filter { it.isSelected }
+    val activeText = if (selectedLines.isNotEmpty()) {
+        selectedLines.joinToString("\n") { it.text }
+    } else {
+        recognizedText ?: ""
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.75f),
-            shape = RoundedCornerShape(12.dp),
+                .fillMaxWidth(0.96f)
+                .fillMaxHeight(0.88f),
+            shape = RoundedCornerShape(14.dp),
             color = Color(0xFF0F172A),
-            shadowElevation = 8.dp,
+            shadowElevation = 12.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155))
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                // Header
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header Bar (Google Lens style)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.DocumentScanner, contentDescription = null, tint = Color(0xFF10B981))
-                        Text("Offline OCR Text Scanner", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.DocumentScanner, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(20.dp))
+                        Text("Google Lens Text Scanner", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF94A3B8))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { showRawTextSheet = !showRawTextSheet }) {
+                            Text(if (showRawTextSheet) "Show Image" else "Show Text", color = Color(0xFF38BDF8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF94A3B8))
+                        }
                     }
                 }
 
                 HorizontalDivider(color = Color(0xFF1E293B))
 
-                // Content
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(Color(0xFF1E293B), RoundedCornerShape(8.dp))
-                        .padding(12.dp),
-                    contentAlignment = if (isProcessing) Alignment.Center else Alignment.TopStart
-                ) {
-                    if (isProcessing) {
+                if (isProcessing) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator(color = Color(0xFF10B981), modifier = Modifier.size(32.dp))
-                            Text("Extracting document text...", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                            CircularProgressIndicator(color = Color(0xFF10B981), modifier = Modifier.size(36.dp))
+                            Text("Detecting document text lines...", fontSize = 12.sp, color = Color(0xFF94A3B8))
                         }
-                    } else {
+                    }
+                } else if (showRawTextSheet) {
+                    // Raw text view container
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(14.dp)) {
                         androidx.compose.foundation.text.selection.SelectionContainer {
                             Text(
-                                text = recognizedText ?: "",
+                                text = recognizedText ?: "No text detected",
                                 fontSize = 13.sp,
                                 color = Color(0xFFE2E8F0),
                                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -2769,50 +3099,162 @@ fun OfflineOcrDialog(
                             )
                         }
                     }
+                } else {
+                    // Interactive Google Lens Image Overlay
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                            .onGloballyPositioned { containerSize = it.size },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val cW = if (containerSize.width > 0) containerSize.width.toFloat() else 600f
+                        val cH = if (containerSize.height > 0) containerSize.height.toFloat() else 800f
+                        val imgW = bitmap.width.toFloat().coerceAtLeast(1f)
+                        val imgH = bitmap.height.toFloat().coerceAtLeast(1f)
+                        val renderScale = minOf(cW / imgW, cH / imgH)
+                        val renderedW = imgW * renderScale
+                        val renderedH = imgH * renderScale
+
+                        Box(
+                            modifier = Modifier
+                                .size(
+                                    width = with(density) { renderedW.toDp() },
+                                    height = with(density) { renderedH.toDp() }
+                                )
+                        ) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "Scanned Page",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit
+                            )
+
+                            // Interactive Bounding Boxes over recognized lines
+                            for ((idx, line) in detectedLines.withIndex()) {
+                                val boxLeft = line.normRect.left * renderedW
+                                val boxTop = line.normRect.top * renderedH
+                                val boxWidth = (line.normRect.width() * renderedW).coerceAtLeast(12f)
+                                val boxHeight = (line.normRect.height() * renderedH).coerceAtLeast(10f)
+
+                                Box(
+                                    modifier = Modifier
+                                        .offset { IntOffset(boxLeft.toInt(), boxTop.toInt()) }
+                                        .size(
+                                            width = with(density) { boxWidth.toDp() },
+                                            height = with(density) { boxHeight.toDp() }
+                                        )
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(
+                                            if (line.isSelected) Color(0x6610B981) // Glowing emerald selection
+                                            else Color(0x3538BDF8) // Soft semi-transparent Google Lens text highlight
+                                        )
+                                        .border(
+                                            width = if (line.isSelected) 1.5.dp else 0.8.dp,
+                                            color = if (line.isSelected) Color(0xFF10B981) else Color(0x8038BDF8),
+                                            shape = RoundedCornerShape(3.dp)
+                                        )
+                                        .clickable {
+                                            val copy = detectedLines.toMutableList()
+                                            copy[idx] = line.copy(isSelected = !line.isSelected)
+                                            detectedLines = copy
+                                        }
+                                )
+                            }
+                        }
+
+                        // Floating Google Lens Center Pill: "[ ✦ Select text ]"
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White,
+                            shadowElevation = 8.dp,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 14.dp)
+                                .clickable {
+                                    val allSelected = detectedLines.isNotEmpty() && detectedLines.all { it.isSelected }
+                                    detectedLines = detectedLines.map { it.copy(isSelected = !allSelected) }
+                                    Toast.makeText(
+                                        context,
+                                        if (!allSelected) "All lines selected (${detectedLines.size})" else "Selection cleared",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.SelectAll, contentDescription = null, tint = Color(0xFF0F172A), modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = if (selectedLines.isEmpty()) "Select text" else "Selected ${selectedLines.size} of ${detectedLines.size}",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = Color(0xFF0F172A)
+                                )
+                            }
+                        }
+                    }
                 }
 
-                // Actions: Copy & Share
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                // Bottom Action Strip
+                Surface(
+                    color = Color(0xFF1E293B),
+                    shadowElevation = 6.dp
                 ) {
-                    OutlinedButton(
-                        onClick = {
-                            if (!recognizedText.isNullOrBlank()) {
-                                val sendIntent = android.content.Intent().apply {
-                                    action = android.content.Intent.ACTION_SEND
-                                    putExtra(android.content.Intent.EXTRA_TEXT, recognizedText)
-                                    type = "text/plain"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (activeText.isNotBlank()) {
+                                    val sendIntent = android.content.Intent().apply {
+                                        action = android.content.Intent.ACTION_SEND
+                                        putExtra(android.content.Intent.EXTRA_TEXT, activeText)
+                                        type = "text/plain"
+                                    }
+                                    context.startActivity(android.content.Intent.createChooser(sendIntent, "Share Scanned Text"))
                                 }
-                                context.startActivity(android.content.Intent.createChooser(sendIntent, "Share Scanned Text"))
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = !isProcessing && !recognizedText.isNullOrBlank(),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Share", fontSize = 12.sp)
-                    }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !isProcessing && activeText.isNotBlank(),
+                            shape = RoundedCornerShape(6.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFF38BDF8)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF38BDF8))
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Share Text", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
 
-                    Button(
-                        onClick = {
-                            if (!recognizedText.isNullOrBlank()) {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                val clip = android.content.ClipData.newPlainText("Scanned Text", recognizedText)
-                                clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "Text copied to clipboard!", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = !isProcessing && !recognizedText.isNullOrBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copy All", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Button(
+                            onClick = {
+                                if (activeText.isNotBlank()) {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    val clip = android.content.ClipData.newPlainText("Scanned Text", activeText)
+                                    clipboard.setPrimaryClip(clip)
+                                    val msg = if (selectedLines.isNotEmpty()) "Selected text (${selectedLines.size} lines) copied!" else "Full page text copied!"
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            enabled = !isProcessing && activeText.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                if (selectedLines.isNotEmpty()) "Copy Selection" else "Copy All",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

@@ -171,102 +171,49 @@ export class NotesPdfGenerator {
   }
 
   /**
-   * Compact User Question Card matching reference design or clean Academic Question / Topic block
+   * Academic Question / Topic Heading (Strictly eliminates conversational 'USER' speech bubbles)
    */
   private renderUserBox(content: string, authorName?: string) {
     if (!this.options.includeUserMessages) return;
 
     const scale = this.getScale();
     const cleanPrompt = this.cleanText(content);
-    const isNote =
-      authorName === '' ||
-      !authorName ||
-      this.conversation.id.startsWith('builder') ||
-      this.conversation.id.startsWith('direct');
 
-    if (isNote) {
-      // Highlighted Question / Topic Header Box (No 'USER' label, bold highlighted topic)
-      this.doc.setFont(this.baseFont, 'bold');
-      this.doc.setFontSize(scale.h3);
-      const lines = this.doc.splitTextToSize(cleanPrompt, this.contentWidth - 10);
-      const boxHeight = lines.length * (scale.lineH + 0.6) + 7;
+    // Render bold academic question / topic heading matching Assignment solutions / Gemini Docs export
+    this.doc.setFont(this.baseFont, 'bold');
+    this.doc.setFontSize(scale.h3);
+    const lines = this.doc.splitTextToSize(cleanPrompt, this.contentWidth - 10);
+    const boxHeight = lines.length * (scale.lineH + 0.6) + 7;
 
-      this.checkBreak(boxHeight + 4);
+    this.checkBreak(boxHeight + 4);
 
-      // Clean highlighted card with bold blue accent bar
-      this.doc.setFillColor(248, 250, 252); // slate 50
-      this.doc.setDrawColor(226, 232, 240); // slate 200
-      this.doc.setLineWidth(0.25);
-      this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, boxHeight, 1.2, 1.2, 'FD');
+    // Clean academic topic highlight container with bold primary accent bar
+    this.doc.setFillColor(248, 250, 252); // slate 50
+    this.doc.setDrawColor(226, 232, 240); // slate 200
+    this.doc.setLineWidth(0.25);
+    this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, boxHeight, 1.2, 1.2, 'FD');
 
-      // Solid primary blue left highlight accent bar
-      this.doc.setFillColor(37, 99, 235); // #2563EB
-      this.doc.rect(this.marginX, this.currentY, 2.5, boxHeight, 'F');
+    // Solid primary accent indicator bar on left edge
+    this.doc.setFillColor(37, 99, 235); // #2563EB
+    this.doc.rect(this.marginX, this.currentY, 2.5, boxHeight, 'F');
 
-      // Render bold question/topic heading
-      this.doc.setFont(this.baseFont, 'bold');
-      this.doc.setFontSize(scale.h3);
-      this.doc.setTextColor(15, 23, 42); // slate 900
-      this.doc.text(lines, this.marginX + 6, this.currentY + 5.5);
+    // Render bold question/topic heading in deep slate-900 (No 'USER' label!)
+    this.doc.setFont(this.baseFont, 'bold');
+    this.doc.setFontSize(scale.h3);
+    this.doc.setTextColor(15, 23, 42);
+    this.doc.text(lines, this.marginX + 6, this.currentY + 5.5);
 
-      this.currentY += boxHeight + 4.5;
-    } else {
-      // Standard AI prompt card
-      this.doc.setFont(this.baseFont, 'normal');
-      this.doc.setFontSize(scale.body);
-      const lines = this.doc.splitTextToSize(cleanPrompt, this.contentWidth - 8);
-      const boxHeight = lines.length * scale.lineH + 8.5;
-
-      this.checkBreak(boxHeight + 4);
-
-      // Subtle container
-      this.doc.setFillColor(248, 250, 252);
-      this.doc.setDrawColor(226, 232, 240);
-      this.doc.setLineWidth(0.2);
-      this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, boxHeight, 1.5, 1.5, 'FD');
-
-      // Author / User label
-      if (authorName) {
-        this.doc.setFont(this.baseFont, 'bold');
-        this.doc.setFontSize(6.5);
-        this.doc.setTextColor(100, 116, 139);
-        this.doc.text(authorName.toUpperCase(), this.marginX + 4, this.currentY + 4.5);
-      }
-
-      // Text
-      this.doc.setFont(this.baseFont, 'normal');
-      this.doc.setFontSize(scale.body);
-      this.doc.setTextColor(30, 41, 59);
-      this.doc.text(lines, this.marginX + 4, this.currentY + (authorName ? 8 : 5.5));
-
-      this.currentY += boxHeight + 4.5;
-    }
+    this.currentY += boxHeight + 4.5;
   }
 
   /**
-   * Markdown Content Stream for Academic Explanations or Assistant Responses
+   * Markdown Content Stream for Academic Explanations (Strictly eliminates 'ASSISTANT' label)
    */
   private renderAssistantContent(content: string, authorName?: string) {
     if (!this.options.includeAssistantMessages) return;
 
     const scale = this.getScale();
-    const isNote =
-      authorName === '' ||
-      !authorName ||
-      this.conversation.id.startsWith('builder') ||
-      this.conversation.id.startsWith('direct');
-
-    // Only render ASSISTANT tag if this is a standard chat and authorName is explicitly given
-    if (!isNote && authorName) {
-      this.checkBreak(8);
-      this.doc.setFont(this.baseFont, 'bold');
-      this.doc.setFontSize(6.5);
-      this.doc.setTextColor(100, 116, 139);
-      this.doc.text(authorName.toUpperCase(), this.marginX, this.currentY);
-      this.currentY += 4;
-    } else {
-      this.checkBreak(4);
-    }
+    this.checkBreak(4);
 
     // Strip any raw XML tags (Entity, divider, citation) before message rendering
     content = content

@@ -106,6 +106,14 @@ sealed class DocxBlock {
     data class TableBlock(val rows: List<List<String>>) : DocxBlock()
 }
 
+data class SlideCard(
+    val title: String = "",
+    val lines: List<String> = emptyList(),
+    val bgColorArgb: Int? = null,
+    val borderColorArgb: Int? = null,
+    val textColorArgb: Int? = null
+)
+
 /**
  * Slide / Document Page data model for PPT & Doc interactive preview & PDF compiler
  */
@@ -117,7 +125,9 @@ data class PresentationSlideData(
     val tableRows: List<List<String>> = emptyList(),
     val isDocumentPage: Boolean = false,
     val isSpreadsheetPage: Boolean = false,
-    val blocks: List<DocxBlock> = emptyList()
+    val blocks: List<DocxBlock> = emptyList(),
+    val slideBgColorArgb: Int? = null,
+    val cards: List<SlideCard> = emptyList()
 )
 
 /**
@@ -2267,6 +2277,17 @@ class QwikSaveClient(
         }
     }
 
+    private fun decodeXmlText(raw: String): String {
+        return raw
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#8377;", "₹")
+            .replace("&#x20B9;", "₹")
+    }
+
     /**
      * Extracts PPTX slides, text, diagrams and all embedded pictures into a structured list.
      */
@@ -2313,36 +2334,70 @@ class QwikSaveClient(
             slideEntries.keys.sorted().forEach { slideNum ->
                 val xml = slideEntries[slideNum] ?: ""
 
-                // 1. Identify slide title: search for title placeholder shape or first prominent shape
+                // 1. Detect Slide Background Color (e.g. #0F172A dark navy in hackathons, or #FFFFFF)
+                var slideBgColor: Int? = null
+                val bgMatch = Regex("<p:bg[ >].*?<a:srgbClr val=\"([0-9a-fA-F]{6})\".*?</p:bg>", RegexOption.DOT_MATCHES_ALL).find(xml)
+                if (bgMatch != null) {
+                    try {
+                        slideBgColor = android.graphics.Color.parseColor("#" + bgMatch.groupValues[1])
+                    } catch (_: Exception) {}
+                } else if (xml.contains("val=\"0F172A\"", ignoreCase = true)) {
+                    slideBgColor = android.graphics.Color.parseColor("#0F172A")
+                } else if (xml.contains("val=\"1E293B\"", ignoreCase = true)) {
+                    slideBgColor = android.graphics.Color.parseColor("#1E293B")
+                }
+
+                // 2. Identify slide title: search for title placeholder shape or first prominent shape
                 var title = ""
                 val titleShapeMatch = Regex("<p:sp[ >].*?<p:ph[^>]*type=\"(?:title|ctrTitle)\"[^>]*>.*?</p:sp>", RegexOption.DOT_MATCHES_ALL).find(xml)
                 if (titleShapeMatch != null) {
                     val tShapeXml = titleShapeMatch.value
                     title = Regex("<a:t[ >](.*?)</a:t>", RegexOption.DOT_MATCHES_ALL)
                         .findAll(tShapeXml)
-                        .map { it.groupValues[1].trim() }
+                        .map { decodeXmlText(it.groupValues[1].trim()) }
                         .filter { it.isNotBlank() }
                         .joinToString(" ")
                         .trim()
                 }
 
-                // 2. Extract all paragraphs from all shapes and table cells
+                // 3. Extract all paragraphs and parse structured cards (<p:sp> blocks)
                 val paragraphs = mutableListOf<String>()
-                val pMatches = Regex("<a:p[ >](.*?)</a:p>", RegexOption.DOT_MATCHES_ALL).findAll(xml)
-                for (pMatch in pMatches) {
-                    val pXml = pMatch.groupValues[1]
-                    val pText = Regex("<a:t[ >](.*?)</a:t>", RegexOption.DOT_MATCHES_ALL)
-                        .findAll(pXml)
-                        .map { it.groupValues[1].trim() }
-                        .filter { it.isNotBlank() }
-                        .joinToString(" ")
-                        .trim()
+                val cards = mutableListOf<SlideCard>()
 
-                    if (pText.isNotBlank()) {
+                val spMatches = Regex("<p:sp[ >].*?</p:sp>", RegexOption.DOT_MATCHES_ALL).findAll(xml)
+                for (sp in spMatches) {
+                    val spXml = sp.value
+                    var cardFill: Int? = null
+                    val fillMatch = Regex("<a:solidFill>.*?<a:srgbClr val=\"([0-9a-fA-F]{6})\".*?</a:solidFill>", RegexOption.DOT_MATCHES_ALL).find(spXml)
+                    if (fillMatch != null) {
+                        try { cardFill = android.graphics.Color.parseColor("#" + fillMatch.groupValues[1]) } catch (_: Exception) {}
+                    }
+
+                    val pList = Regex("<a:p[ >](.*?)</a:p>", RegexOption.DOT_MATCHES_ALL).findAll(spXml).map { pMatch ->
+                        Regex("<a:t[ >](.*?)</a:t>", RegexOption.DOT_MATCHES_ALL)
+                            .findAll(pMatch.groupValues[1])
+                            .map { decodeXmlText(it.groupValues[1].trim()) }
+                            .filter { it.isNotBlank() }
+                            .joinToString(" ")
+                            .trim()
+                    }.filter { it.isNotBlank() }.toList()
+
+                    if (pList.isNotEmpty()) {
+                        val firstP = pList.first()
                         if (title.isBlank()) {
-                            title = pText
-                        } else if (!pText.equals(title, ignoreCase = true)) {
-                            paragraphs.add(pText)
+                            title = firstP
+                        } else if (!firstP.equals(title, ignoreCase = true)) {
+                            // Check if this shape is a structured card (e.g. 1 Lakh / Real problems / Industry mentors)
+                            if (pList.size >= 2 || cardFill != null || (firstP.length < 35 && pList.size > 1)) {
+                                cards.add(
+                                    SlideCard(
+                                        title = firstP,
+                                        lines = pList.drop(1),
+                                        bgColorArgb = cardFill
+                                    )
+                                )
+                            }
+                            paragraphs.addAll(pList)
                         }
                     }
                 }
@@ -2351,7 +2406,7 @@ class QwikSaveClient(
                     title = "Slide $slideNum"
                 }
 
-                // 3. Extract ALL embedded images for this slide
+                // 4. Extract ALL embedded images for this slide
                 val relMap = slideRels[slideNum] ?: emptyMap()
                 val slideImgs = mutableListOf<Bitmap>()
                 Regex("""(?:embed|r:embed)="([^"]+)"""").findAll(xml).forEach { m ->
@@ -2364,7 +2419,16 @@ class QwikSaveClient(
                     }
                 }
 
-                slidesList.add(PresentationSlideData(slideNum, title, paragraphs, slideImgs))
+                slidesList.add(
+                    PresentationSlideData(
+                        slideNum = slideNum,
+                        title = title,
+                        paragraphs = paragraphs,
+                        images = slideImgs,
+                        slideBgColorArgb = slideBgColor,
+                        cards = cards
+                    )
+                )
             }
 
             if (slidesList.isEmpty()) {
@@ -2435,7 +2499,7 @@ class QwikSaveClient(
                         Regex("<w:tc[ >](.*?)</w:tc>", RegexOption.DOT_MATCHES_ALL).findAll(trMatch.groupValues[1]).forEach { tcMatch ->
                             val cellText = Regex("<w:t[ >](.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
                                 .findAll(tcMatch.groupValues[1])
-                                .map { it.groupValues[1] }
+                                .map { decodeXmlText(it.groupValues[1]) }
                                 .joinToString("")
                                 .trim()
                             rowCells.add(cellText)
@@ -2463,7 +2527,7 @@ class QwikSaveClient(
                     // Extract text runs preserving words
                     val text = Regex("<w:t[ >](.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
                         .findAll(blockXml)
-                        .map { it.groupValues[1] }
+                        .map { decodeXmlText(it.groupValues[1]) }
                         .joinToString("")
                         .trim()
 
@@ -2750,13 +2814,39 @@ class QwikSaveClient(
                 val page = pdfDoc.startPage(pageInfo)
                 val canvas = page.canvas
 
-                canvas.drawColor(Color.WHITE)
+                val isDarkSlide = slide.slideBgColorArgb != null && (
+                    android.graphics.Color.red(slide.slideBgColorArgb) < 70 &&
+                    android.graphics.Color.green(slide.slideBgColorArgb) < 70 &&
+                    android.graphics.Color.blue(slide.slideBgColorArgb) < 100
+                )
+
+                if (slide.slideBgColorArgb != null) {
+                    canvas.drawColor(slide.slideBgColorArgb)
+                } else {
+                    canvas.drawColor(Color.WHITE)
+                }
+
+                val activeTitlePaint = TextPaint(titlePaint).apply {
+                    if (isDarkSlide) color = Color.WHITE
+                }
+                val activeSubtitlePaint = TextPaint(subtitlePaint).apply {
+                    if (isDarkSlide) color = Color.rgb(52, 211, 153)
+                }
+                val activeBodyPaint = TextPaint(bodyPaint).apply {
+                    if (isDarkSlide) color = Color.rgb(241, 245, 249)
+                }
+                val activeBorderPaint = Paint(borderPaint).apply {
+                    if (isDarkSlide) color = Color.rgb(51, 65, 85)
+                }
+                val activeHeaderBgPaint = Paint(headerBgPaint).apply {
+                    if (isDarkSlide) color = Color.rgb(30, 41, 59)
+                }
 
                 val margin = if (isDoc) 36f else 20f
                 val contentRect = RectF(margin, margin, pageWidth - margin, pageHeight - margin)
                 
-                if (!isDoc) {
-                    canvas.drawRoundRect(contentRect, 6f, 6f, borderPaint)
+                if (!isDoc && !isDarkSlide) {
+                    canvas.drawRoundRect(contentRect, 6f, 6f, activeBorderPaint)
                 }
 
                 var curY = margin + 10f
@@ -2782,10 +2872,10 @@ class QwikSaveClient(
                     // Presentation Slide Header
                     val headerH = 75f
                     val headerRect = RectF(margin + 2f, margin + 2f, pageWidth - margin - 2f, margin + headerH)
-                    canvas.drawRoundRect(headerRect, 5f, 5f, headerBgPaint)
-                    canvas.drawText("ACADEMIC PRESENTATION SLIDE", margin + 18f, margin + 26f, subtitlePaint)
+                    canvas.drawRoundRect(headerRect, 5f, 5f, activeHeaderBgPaint)
+                    canvas.drawText("ACADEMIC PRESENTATION SLIDE", margin + 18f, margin + 26f, activeSubtitlePaint)
                     val cleanTitle = if (slide.title.length > 60) slide.title.take(57) + "..." else slide.title
-                    canvas.drawText(cleanTitle, margin + 18f, margin + 54f, titlePaint)
+                    canvas.drawText(cleanTitle, margin + 18f, margin + 54f, activeTitlePaint)
                     curY = margin + headerH + 20f
                 }
 
@@ -2954,26 +3044,87 @@ class QwikSaveClient(
                         }
                     }
 
-                    // 2. Draw paragraphs / body text
-                    slide.paragraphs.forEach { para ->
-                        if (curY < bottomLimitY - 15f) {
-                            val textStartX = margin + if (!isDoc) 16f else 4f
-                            val textW = (contentWidth - if (!isDoc) 20f else 8f).toInt().coerceAtLeast(50)
+                    // 2. Draw structured Slide Cards (if present, e.g. 1 Lakh / Real problems / Industry mentors)
+                    if (!isDoc && slide.cards.isNotEmpty()) {
+                        val cards = slide.cards
+                        val numCols = minOf(cards.size, 3)
+                        val cardSpacing = 10f
+                        val cardW = (contentWidth - ((numCols - 1) * cardSpacing)) / numCols.toFloat()
 
-                            if (!isDoc) {
-                                canvas.drawCircle(margin + 4f, curY + 6f, 3f, bulletDotPaint)
+                        cards.chunked(numCols).forEach { cardRow ->
+                            var rowMaxH = 75f
+                            val cardLayouts = cardRow.map { card ->
+                                val cTitlePaint = TextPaint(activeTitlePaint).apply { textSize = 11f }
+                                val cBodyPaint = TextPaint(activeBodyPaint).apply { textSize = 9.5f }
+                                val tL = StaticLayout.Builder.obtain(card.title, 0, card.title.length, cTitlePaint, (cardW - 16f).toInt().coerceAtLeast(30))
+                                    .setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
+                                val lLs = card.lines.map { l ->
+                                    StaticLayout.Builder.obtain(l, 0, l.length, cBodyPaint, (cardW - 16f).toInt().coerceAtLeast(30))
+                                        .setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
+                                }
+                                val totalH = tL.height + lLs.sumOf { it.height + 4 } + 18f
+                                if (totalH > rowMaxH) rowMaxH = totalH
+                                Triple(card, tL, lLs)
                             }
 
-                            val layout = StaticLayout.Builder.obtain(para, 0, para.length, bodyPaint, textW)
-                                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                                .setLineSpacing(3f, 1f)
-                                .build()
+                            if (curY + rowMaxH < bottomLimitY) {
+                                cardLayouts.forEachIndexed { cIdx, (card, tL, lLs) ->
+                                    val cardX = margin + (cIdx * (cardW + cardSpacing))
+                                    val cardRect = RectF(cardX, curY, cardX + cardW, curY + rowMaxH)
+                                    val cFill = Paint().apply {
+                                        color = card.bgColorArgb ?: (if (isDarkSlide) Color.rgb(30, 41, 59) else Color.rgb(248, 250, 252))
+                                        style = Paint.Style.FILL
+                                    }
+                                    val cStroke = Paint().apply {
+                                        color = if (isDarkSlide) Color.rgb(51, 65, 85) else Color.rgb(226, 232, 240)
+                                        style = Paint.Style.STROKE
+                                        strokeWidth = 1f
+                                    }
+                                    canvas.drawRoundRect(cardRect, 6f, 6f, cFill)
+                                    canvas.drawRoundRect(cardRect, 6f, 6f, cStroke)
 
-                            canvas.save()
-                            canvas.translate(textStartX, curY)
-                            layout.draw(canvas)
-                            canvas.restore()
-                            curY += layout.height + if (isDoc) 8f else 10f
+                                    var inY = curY + 8f
+                                    canvas.save()
+                                    canvas.translate(cardX + 8f, inY)
+                                    tL.draw(canvas)
+                                    canvas.restore()
+                                    inY += tL.height + 5f
+
+                                    for (lL in lLs) {
+                                        canvas.save()
+                                        canvas.translate(cardX + 8f, inY)
+                                        lL.draw(canvas)
+                                        canvas.restore()
+                                        inY += lL.height + 3f
+                                    }
+                                }
+                                curY += rowMaxH + 12f
+                            }
+                        }
+                    } else {
+                        // Regular paragraphs / body text (no forced bullets on non-bullet text)
+                        slide.paragraphs.forEach { para ->
+                            if (curY < bottomLimitY - 15f) {
+                                val isBullet = para.startsWith("•") || para.startsWith("-") || para.matches(Regex("^\\d+\\..*"))
+                                val cleanP = if (para.startsWith("•") || para.startsWith("-")) para.substring(1).trim() else para
+                                val textStartX = margin + (if (isBullet) 14f else 4f)
+                                val textW = (contentWidth - (if (isBullet) 18f else 8f)).toInt().coerceAtLeast(50)
+
+                                if (isBullet && !isDoc) {
+                                    canvas.drawCircle(margin + 4f, curY + 6f, 2.5f, bulletDotPaint)
+                                }
+
+                                val layout = StaticLayout.Builder.obtain(cleanP, 0, cleanP.length, activeBodyPaint, textW)
+                                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                                    .setLineSpacing(3f, 1f)
+                                    .build()
+
+                                canvas.save()
+                                canvas.translate(textStartX, curY)
+                                layout.draw(canvas)
+                                canvas.restore()
+                                curY += layout.height + if (isDoc) 8f else 10f
+                            }
                         }
                     }
 
@@ -3689,19 +3840,30 @@ class QwikSaveClient(
                                 if (word.length > 38) word.chunked(38).joinToString(" ") else word
                             }
                             val spannedUser = formatMarkdownSpanned(safeUserText)
+                            val topicHeadingPaint = TextPaint().apply {
+                                color = Color.rgb(15, 23, 42) // slate-900
+                                textSize = questionTitlePaint.textSize
+                                typeface = Typeface.create(baseTypeface, Typeface.BOLD)
+                                isAntiAlias = true
+                            }
+                            val topicAccentPaint = Paint().apply {
+                                color = Color.rgb(37, 99, 235) // primary blue #2563EB
+                                style = Paint.Style.FILL
+                            }
+
                             @Suppress("DEPRECATION")
                             val uLayout = StaticLayout(
                                 spannedUser,
-                                bodyPaint,
-                                printableWidth - 28,
+                                topicHeadingPaint,
+                                printableWidth - 32,
                                 Layout.Alignment.ALIGN_NORMAL,
-                                1.25f,
+                                1.2f,
                                 0f,
                                 false
                             )
 
-                            val boxHeight = uLayout.height + 24f
-                            if (yPosition + boxHeight + 40f > pageHeight - margin) {
+                            val boxHeight = uLayout.height + 16f
+                            if (yPosition + boxHeight + 35f > pageHeight - margin) {
                                 drawAcademicFooter(canvas, currentPageNumber, margin, pageWidth, pageHeight, appLogoBitmap, footerText, includePageNumbers)
                                 pdfDocument.finishPage(page)
 
@@ -3719,23 +3881,16 @@ class QwikSaveClient(
                             }
 
                             val boxRect = RectF(margin + 6f, yPosition, pageWidth - margin - 6f, yPosition + boxHeight)
-                            canvas.drawRoundRect(boxRect, 6f, 6f, calloutBgPaint)
-                            canvas.drawRoundRect(boxRect, 6f, 6f, calloutBorderPaint)
-
-                            val rolePaint = TextPaint().apply {
-                                color = Color.rgb(100, 116, 139)
-                                textSize = 7.5f
-                                typeface = Typeface.create(baseTypeface, Typeface.BOLD)
-                                isAntiAlias = true
-                            }
-                            canvas.drawText("USER", margin + 14f, yPosition + 12f, rolePaint)
+                            canvas.drawRoundRect(boxRect, 4f, 4f, calloutBgPaint)
+                            canvas.drawRoundRect(boxRect, 4f, 4f, calloutBorderPaint)
+                            canvas.drawRect(margin + 6f, yPosition, margin + 10f, yPosition + boxHeight, topicAccentPaint)
 
                             canvas.save()
-                            canvas.translate(margin + 14f, yPosition + 17f)
+                            canvas.translate(margin + 18f, yPosition + 8f)
                             uLayout.draw(canvas)
                             canvas.restore()
 
-                            yPosition += boxHeight + 10f
+                            yPosition += boxHeight + 8f
                         }
 
                         // Render any user-attached diagram/screenshot cleanly
@@ -3871,8 +4026,8 @@ class QwikSaveClient(
                             }
                         }
 
-                        canvas.drawText("ASSISTANT", margin + 8f, yPosition + 8f, rolePaint)
-                        yPosition += 14f
+                        // Flow seamlessly into academic notes without conversational 'ASSISTANT' bubble
+                        yPosition += 4f
 
                         val paragraphs = tokenizedContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
                         for (p in paragraphs) {
