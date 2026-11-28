@@ -63,6 +63,7 @@ export interface ApiExtractResponse {
     | 'NOT_FOUND'
     | 'BOT_PROTECTED'
     | 'EMPTY_CONVERSATION'
-    | 'INTERNAL_ERROR';
+    | 'INTERNAL_ERROR'
+    | 'SPA_REQUIRES_DIRECT_INPUT';
   details?: string;
 }

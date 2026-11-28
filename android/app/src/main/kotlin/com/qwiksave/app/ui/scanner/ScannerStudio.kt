@@ -1574,7 +1574,12 @@ fun ScannerSignaturePlacementView(
         DocumentImageProcessor.processFullPage(context, cleanPage)
     }
 
-    var signaturesList by remember { mutableStateOf(page.signatures.toMutableList()) }
+    var signaturesList by remember {
+        mutableStateOf<MutableList<PlacedSignature>>(
+            if (page.signatures.isNotEmpty()) mutableListOf(page.signatures.last())
+            else mutableListOf<PlacedSignature>()
+        )
+    }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
     Column(
@@ -1648,10 +1653,10 @@ fun ScannerSignaturePlacementView(
                         contentScale = ContentScale.Fit
                     )
 
-                    // Overlay draggable & clickable signatures with 1:1 pixel coordinates (zero double-density bug)
-                    signaturesList.forEachIndexed { index, sig ->
+                    // Overlay single active draggable & pinchable signature (zero ghost/duplicate bug)
+                    for ((index, sig) in signaturesList.withIndex()) {
                         val sigAspect = if (sig.bitmap.height > 0) sig.bitmap.width.toFloat() / sig.bitmap.height.toFloat() else 2.5f
-                        val targetSigW = (renderedW * sig.scale).coerceIn(60f, renderedW * 0.9f)
+                        val targetSigW = (renderedW * sig.scale).coerceIn(50f, renderedW * 0.9f)
                         val targetSigH = targetSigW / sigAspect
 
                         val posX = (renderOffsetX + (sig.normalizedX * renderedW) - (targetSigW / 2f)).toInt()
@@ -1667,13 +1672,13 @@ fun ScannerSignaturePlacementView(
                                 .border(1.2.dp, Color(0xFF059669), RoundedCornerShape(4.dp))
                                 .background(Color(0x10059669), RoundedCornerShape(4.dp))
                                 .pointerInput(index, renderedW, renderedH) {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
+                                    detectTransformGestures { _, pan, zoom, _ ->
                                         val mutable = signaturesList.toMutableList()
                                         val s = mutable[index]
-                                        val newX = (s.normalizedX + dragAmount.x / renderedW).coerceIn(0.05f, 0.95f)
-                                        val newY = (s.normalizedY + dragAmount.y / renderedH).coerceIn(0.05f, 0.95f)
-                                        mutable[index] = s.copy(normalizedX = newX, normalizedY = newY)
+                                        val newScale = (s.scale * zoom).coerceIn(0.10f, 0.90f)
+                                        val newX = (s.normalizedX + pan.x / renderedW).coerceIn(0.05f, 0.95f)
+                                        val newY = (s.normalizedY + pan.y / renderedH).coerceIn(0.05f, 0.95f)
+                                        mutable[index] = s.copy(normalizedX = newX, normalizedY = newY, scale = newScale)
                                         signaturesList = mutable
                                     }
                                 }
@@ -1685,7 +1690,7 @@ fun ScannerSignaturePlacementView(
                                 contentScale = ContentScale.Fit
                             )
 
-                            // Delete this signature badge
+                            // Small sleek red delete button
                             IconButton(
                                 onClick = {
                                     val mutable = signaturesList.toMutableList()
@@ -1694,10 +1699,11 @@ fun ScannerSignaturePlacementView(
                                 },
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .size(18.dp)
+                                    .padding(2.dp)
+                                    .size(15.dp)
                                     .background(Color(0xDDEF4444), CircleShape)
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Delete", tint = Color.White, modifier = Modifier.size(10.dp))
+                                Icon(Icons.Default.Close, contentDescription = "Delete", tint = Color.White, modifier = Modifier.size(8.dp))
                             }
                         }
                     }

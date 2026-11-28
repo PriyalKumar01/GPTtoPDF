@@ -16,6 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qwiksave.app.sdk.DocxBlock
 import androidx.compose.ui.window.Dialog
 import com.qwiksave.app.R
 import com.qwiksave.app.data.PdfHistoryItem
@@ -67,7 +70,7 @@ import java.util.Locale
 fun ProfessionalPdfSuccessDialog(
     pdfFile: File,
     title: String = "Presentation PDF Ready",
-    tagline: String = "Slides converted to academic PDF",
+    tagline: String = "Academic Document PDF Ready",
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     onShare: () -> Unit
@@ -790,6 +793,13 @@ fun FreeConvertCompressorsStudioScreen(
         }
     }
 
+    val historyList = remember { mutableStateListOf<PdfHistoryItem>() }
+
+    LaunchedEffect(Unit) {
+        historyList.clear()
+        historyList.addAll(PdfHistoryManager.getPdfs(context))
+    }
+
     val scrollState = rememberScrollState()
 
     Column(
@@ -887,7 +897,7 @@ fun FreeConvertCompressorsStudioScreen(
                                     }
                                 )
                                 if (idx < options.lastIndex) {
-                                    HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 0.8.dp)
+                                    HorizontalDivider(color = Color(0xFFCBD5E1), thickness = 1.dp)
                                 }
                             }
                         }
@@ -968,9 +978,9 @@ fun FreeConvertCompressorsStudioScreen(
                                 val estMaxMb = String.format(Locale.getDefault(), "%.1f MB", (origMb * 0.72f).coerceAtLeast(0.8f))
 
                                 val presets = listOf(
-                                    "Balanced (Recommended ~$estBalancedMb, ~1.5 Mbps)",
-                                    "High Compression (Saves 70%+ ~$estHighMb, ~850k)",
-                                    "Maximum Quality (Crisp 1080p ~$estMaxMb, ~2.5M)"
+                                    "Balanced (Recommended ~$estBalancedMb • 1.5 Mbps)",
+                                    "High Compression (Saves 70%+ • ~$estHighMb • 850 Kbps)",
+                                    "Maximum Quality (Crisp 1080p • ~$estMaxMb • 2.5 Mbps)"
                                 )
                                 presets.forEachIndexed { idx, label ->
                                     Row(
@@ -1127,6 +1137,108 @@ fun FreeConvertCompressorsStudioScreen(
                     }
                 }
             }
+
+            // 48-Hour Recent History Section (Privacy-Preserving)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(4.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.History, contentDescription = null, tint = Color(0xFF0F172A), modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Recent Files (48h Privacy)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFFF1F5F9)
+                        ) {
+                            Text(
+                                text = "Auto-Expires 🔒",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF64748B),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (historyList.isEmpty()) {
+                        Text(
+                            text = "No recent compressed files in the last 48 hours. Files processed here are stored securely in Downloads/QwikSave and automatically cleared after 48 hours for your privacy.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF94A3B8),
+                            lineHeight = 16.sp
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            historyList.take(6).forEach { item ->
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFFF8FAFC),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            Icon(
+                                                imageVector = if (item.fileName.endsWith(".mp4", ignoreCase = true)) Icons.Default.VideoLibrary else Icons.Default.Description,
+                                                contentDescription = null,
+                                                tint = Color(0xFF0D9488),
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column {
+                                                Text(
+                                                    text = item.fileName,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF0F172A),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${item.getFormattedSize()} • ${item.getFormattedDate()}",
+                                                    fontSize = 10.sp,
+                                                    color = Color(0xFF64748B)
+                                                )
+                                            }
+                                        }
+
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { PdfHistoryManager.sharePdf(context, item) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(Icons.Default.Share, contentDescription = "Share", tint = Color(0xFF059669), modifier = Modifier.size(16.dp))
+                                            }
+                                            IconButton(
+                                                onClick = { PdfHistoryManager.openPdf(context, item) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(Icons.Default.OpenInNew, contentDescription = "Open", tint = Color(0xFF0284C7), modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1179,6 +1291,8 @@ fun PptToPdfStudioScreen(
 
             selectedDocName = realName
             customDocName = realName.substringBeforeLast(".")
+                .replace(Regex("^document_\\d+_"), "")
+                .ifBlank { "Academic_Document" }
             generatedPdfFile = null
             parsedSlides = emptyList()
 
@@ -1512,40 +1626,116 @@ fun PptToPdfStudioScreen(
                                 }
                             }
 
-                            // Body paragraphs
-                            for (para in slide.paragraphs.take(12)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (!slide.isDocumentPage) {
-                                        Text("•", color = Color(0xFF059669), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            if (slide.isDocumentPage && slide.blocks.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    for (blk in slide.blocks) {
+                                        when (blk) {
+                                            is DocxBlock.Heading -> {
+                                                Text(
+                                                    text = blk.text,
+                                                    fontSize = if (blk.level == 1) 14.sp else 12.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF0F172A),
+                                                    modifier = Modifier.padding(top = 4.dp)
+                                                )
+                                            }
+                                            is DocxBlock.Paragraph -> {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    if (blk.isBullet) {
+                                                        Text("•", color = Color(0xFF059669), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                    }
+                                                    Text(blk.text, fontSize = 11.5.sp, color = Color(0xFF334155), lineHeight = 16.sp)
+                                                }
+                                            }
+                                            is DocxBlock.TableBlock -> {
+                                                Card(
+                                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                                    shape = RoundedCornerShape(4.dp),
+                                                    colors = CardDefaults.cardColors(containerColor = Color(0xFFF8FAFC)),
+                                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFCBD5E1))
+                                                ) {
+                                                    Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        val displayRows = blk.rows.take(5)
+                                                        for ((rIdx, row) in displayRows.withIndex()) {
+                                                            Row(modifier = Modifier.fillMaxWidth()) {
+                                                                for (cell in row.take(5)) {
+                                                                    Text(
+                                                                        text = cell,
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = if (rIdx == 0) FontWeight.Bold else FontWeight.Normal,
+                                                                        color = if (rIdx == 0) Color(0xFF0F172A) else Color(0xFF334155),
+                                                                        modifier = Modifier.weight(1f).padding(horizontal = 3.dp),
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            }
+                                                            if (rIdx < displayRows.lastIndex) {
+                                                                HorizontalDivider(color = Color(0xFFE2E8F0), thickness = 0.5.dp)
+                                                            }
+                                                        }
+                                                        if (blk.rows.size > 5) {
+                                                            Text("+ ${blk.rows.size - 5} more rows...", fontSize = 9.5.sp, color = Color(0xFF64748B), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            is DocxBlock.ImageBlock -> {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .height(110.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(4.dp))
+                                                        .background(Color(0xFFF1F5F9))
+                                                ) {
+                                                    Image(
+                                                        bitmap = blk.bitmap.asImageBitmap(),
+                                                        contentDescription = "Document Image",
+                                                        modifier = Modifier.fillMaxHeight(),
+                                                        contentScale = ContentScale.Fit
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
-                                    Text(para, fontSize = 11.5.sp, color = Color(0xFF334155), lineHeight = 16.sp)
                                 }
-                            }
+                            } else {
+                                // Body paragraphs for presentation slides
+                                for (para in slide.paragraphs.take(12)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text("•", color = Color(0xFF059669), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(para, fontSize = 11.5.sp, color = Color(0xFF334155), lineHeight = 16.sp)
+                                    }
+                                }
 
-                            // Extracted Slide Images Preview
-                            if (slide.images.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    items(slide.images) { img ->
-                                        Box(
-                                            modifier = Modifier
-                                                .height(110.dp)
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(4.dp))
-                                                .background(Color(0xFFF1F5F9))
-                                        ) {
-                                            Image(
-                                                bitmap = img.asImageBitmap(),
-                                                contentDescription = "Slide Image",
-                                                modifier = Modifier.fillMaxHeight(),
-                                                contentScale = ContentScale.Fit
-                                            )
+                                // Extracted Slide Images Preview
+                                if (slide.images.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(slide.images) { img ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(110.dp)
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(4.dp))
+                                                    .background(Color(0xFFF1F5F9))
+                                            ) {
+                                                Image(
+                                                    bitmap = img.asImageBitmap(),
+                                                    contentDescription = "Slide Image",
+                                                    modifier = Modifier.fillMaxHeight(),
+                                                    contentScale = ContentScale.Fit
+                                                )
+                                            }
                                         }
                                     }
                                 }

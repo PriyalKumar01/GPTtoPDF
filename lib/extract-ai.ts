@@ -27,6 +27,22 @@ export {
 };
 
 /**
+ * Filter out promotional search engine / Google template teaser carousels
+ */
+export function isPromotionalOrCarousel(text: string): boolean {
+  const t = text.trim();
+  if (t.includes('Generate an image of a futuristic car')) return true;
+  if (t.includes('Rewrite this email draft')) return true;
+  if (t.includes('Give me a list of 5 well-known sci-fi books')) return true;
+  if (t.includes('Give me caption options to tell the world about my new fur baby')) return true;
+  if (t.includes('The Neo-Glam Revival')) return true;
+  if (t.includes('How to Set Up the Perfect Movie Marathon Night')) return true;
+  if (t.includes('The leaf in the image is covered in rust')) return true;
+  if (t.includes('WIZ_global_data')) return true;
+  return false;
+}
+
+/**
  * Extracts the UUID or Share ID from ChatGPT URL
  */
 export function extractChatGPTShareId(url: string): string | null {
@@ -378,7 +394,7 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
     if (nextDataScript) {
       try {
         const json = JSON.parse(nextDataScript);
-        const chatData = json?.props?.pageProps?.sharedChat || json?.props?.pageProps?.chat;
+        const chatData = json?.props?.pageProps?.sharedConversation || json?.props?.pageProps?.sharedChat || json?.props?.pageProps?.chat;
         if (chatData) {
           if (chatData.name || chatData.title) title = chatData.name || chatData.title;
           const chatMessages = chatData.chat_messages || chatData.messages || [];
@@ -400,30 +416,20 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
       }
     }
 
-    // DOM Fallback for Claude
+    // DOM Fallback for Claude: Traverse in natural document order to keep conversations chronological
     if (messages.length === 0) {
-      $('[data-testid="user-message"], .font-user-message').each((i, el) => {
-        const text = $(el).text().trim();
-        if (text) {
-          messages.push({
-            id: `claude-u-${i}`,
-            role: 'user',
-            authorName: 'USER',
-            content: sanitizeMarkdownContent(text),
-          });
-        }
-      });
-
-      $('[data-testid="claude-message"], .font-claude-message').each((i, el) => {
-        const text = $(el).text().trim();
-        if (text) {
-          messages.push({
-            id: `claude-a-${i}`,
-            role: 'assistant',
-            authorName: 'ASSISTANT',
-            content: sanitizeMarkdownContent(text),
-          });
-        }
+      $('[data-testid="user-message"], [data-testid="claude-message"], .font-user-message, .font-claude-message').each((i, el) => {
+        const $el = $(el);
+        const text = $el.text().trim();
+        if (!text) return;
+        const isUser = $el.is('[data-testid="user-message"]') || $el.hasClass('font-user-message');
+        const role = isUser ? 'user' : 'assistant';
+        messages.push({
+          id: `claude-${role}-${i + 1}`,
+          role,
+          authorName: role === 'user' ? 'USER' : 'ASSISTANT',
+          content: sanitizeMarkdownContent(text),
+        });
       });
     }
 
@@ -599,56 +605,15 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
                 }
               }
             }
-            if (messages.length > 0) return;
-            const textMatches = scriptText.match(/"([^"\\]{40,3000})"/g);
-            if (textMatches && textMatches.length > 0) {
-              const cleanedStrings = textMatches
-                .map((s) => {
-                  try {
-                    return JSON.parse(s);
-                  } catch {
-                    return s.replace(/^"|"$/g, '');
-                  }
-                })
-                .filter((s) => s.length > 35 && !s.startsWith('http') && !s.includes('{') && !s.includes('<script'));
-
-              const distinct = Array.from(new Set(cleanedStrings));
-              if (distinct.length > 0) {
-                distinct.slice(0, 16).forEach((str, idx) => {
-                  messages.push({
-                    id: `gemini-parsed-${idx + 1}`,
-                    role: idx % 2 === 0 ? 'user' : 'assistant',
-                    authorName: idx % 2 === 0 ? 'USER' : 'ASSISTANT',
-                    content: sanitizeMarkdownContent(str),
-                  });
-                });
-              }
-            }
           } catch {}
         }
       });
     }
 
-    // 4. Check meta tags description if only summary is available
-    if (messages.length === 0) {
-      const metaDesc = $('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content');
-      if (metaDesc && metaDesc.length > 20) {
-        messages.push({
-          id: `gemini-u-1`,
-          role: 'user',
-          authorName: 'USER',
-          content: title,
-        });
-        messages.push({
-          id: `gemini-a-1`,
-          role: 'assistant',
-          authorName: 'ASSISTANT',
-          content: sanitizeMarkdownContent(metaDesc),
-        });
-      }
-    }
+    // Filter out any promotional carousel teaser cards
+    const cleanMessages = messages.filter((m) => !isPromotionalOrCarousel(m.content));
 
-    if (messages.length > 0) {
+    if (cleanMessages.length > 0) {
       return {
         success: true,
         conversation: {
@@ -656,16 +621,23 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
           title,
           sourceUrl: normalizedUrl,
           createdAt: new Date().toISOString(),
-          messages,
+          messages: cleanMessages,
           stats: {
-            userMessages: messages.filter((m) => m.role === 'user').length,
-            assistantMessages: messages.filter((m) => m.role === 'assistant').length,
-            totalMessages: messages.length,
-            estimatedPages: calculateAccurateEstimatedPages(messages),
+            userMessages: cleanMessages.filter((m) => m.role === 'user').length,
+            assistantMessages: cleanMessages.filter((m) => m.role === 'assistant').length,
+            totalMessages: cleanMessages.length,
+            estimatedPages: calculateAccurateEstimatedPages(cleanMessages),
           },
         },
       };
     }
+
+    return {
+      success: false,
+      error:
+        'Google Gemini share links are client-side rendered SPAs and require a live browser runtime to hydrate conversation turns. Please use the "Paste Text / Markdown" tab to convert your conversation immediately, or use the QwikSave Android App (which renders Gemini SPAs on-device).',
+      errorCode: 'SPA_REQUIRES_DIRECT_INPUT',
+    };
   } catch (err: any) {
     console.warn('Gemini extraction error:', err);
   }

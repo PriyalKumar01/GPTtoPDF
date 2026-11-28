@@ -4,14 +4,9 @@ import React, { useState } from 'react';
 import {
   X,
   ShieldCheck,
-  Mail,
-  User,
   AlertCircle,
-  GraduationCap,
   CheckCircle2,
-  Lock,
 } from 'lucide-react';
-import { validateUserEmail } from '@/lib/email-validator';
 import { UserSession } from '@/lib/use-auth';
 
 interface AuthModalProps {
@@ -29,33 +24,10 @@ export function AuthModal({
   title = 'Sign In to Qwik Save',
   subtitle = 'Authentication is required to use Qwik Save tools and download content.',
 }: AuthModalProps) {
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [age, setAge] = useState('');
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
-  const [emailFeedback, setEmailFeedback] = useState<{
-    valid: boolean;
-    reason?: string;
-    isEducational?: boolean;
-  } | null>(null);
 
   if (!isOpen) return null;
-
-  const handleEmailChange = (val: string) => {
-    setEmail(val);
-    setErrorMessage('');
-    if (!val.trim()) {
-      setEmailFeedback(null);
-      return;
-    }
-    if (val.includes('@') && val.includes('.')) {
-      const result = validateUserEmail(val);
-      setEmailFeedback(result);
-    } else {
-      setEmailFeedback(null);
-    }
-  };
 
   const initiateOAuth = async (provider: 'google' | 'github' | 'twitter') => {
     try {
@@ -78,74 +50,6 @@ export function AuthModal({
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'Network error connecting to auth server.');
-      setLoadingProvider(null);
-    }
-  };
-
-  const handleDirectEmailSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage('');
-
-    if (!name.trim()) {
-      setErrorMessage('Please enter your full name.');
-      return;
-    }
-
-    if (!email.trim()) {
-      setErrorMessage('Please enter your email address.');
-      return;
-    }
-
-    const check = validateUserEmail(email);
-    if (!check.valid) {
-      setErrorMessage(check.reason || 'Invalid email address.');
-      return;
-    }
-
-    try {
-      setLoadingProvider('email');
-      const res = await fetch('/api/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          provider: 'email',
-          name: name.trim(),
-          email: email.trim().toLowerCase(),
-          age: age ? parseInt(age, 10) : undefined,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (data.success && data.user) {
-        // Save session in browser
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('qs_user_id', data.user.id || '');
-          localStorage.setItem('qs_user_name', data.user.name);
-          localStorage.setItem('qs_user_email', data.user.email);
-          localStorage.setItem('qs_user_provider', data.provider || 'email');
-          if (data.user.age) {
-            localStorage.setItem('qs_user_age', String(data.user.age));
-          }
-          window.dispatchEvent(new Event('qs_auth_changed'));
-        }
-
-        if (onSuccess) {
-          onSuccess({
-            id: data.user.id,
-            name: data.user.name,
-            email: data.user.email,
-            provider: data.provider || 'email',
-            age: data.user.age,
-          });
-        }
-        onClose();
-      } else {
-        setErrorMessage(data.error || 'Failed to authenticate.');
-      }
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Connection error. Please try again.');
-    } finally {
       setLoadingProvider(null);
     }
   };
@@ -255,109 +159,15 @@ export function AuthModal({
           </button>
         </div>
 
-        {/* Divider */}
-        <div className="relative flex items-center justify-center mb-5">
-          <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-          <span className="bg-white dark:bg-[#0B111E] px-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
-            Or Verified / College Email
-          </span>
-          <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-        </div>
-
-        {/* Direct Email Form */}
-        <form onSubmit={handleDirectEmailSubmit} className="space-y-3">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-              Your Full Name <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <User className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Priyal Kumar"
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-white"
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                Official Email (or College ID) <span className="text-rose-500">*</span>
-              </label>
-              {emailFeedback?.isEducational && (
-                <span className="text-[10px] font-bold text-emerald-500 flex items-center gap-1">
-                  <GraduationCap className="w-3 h-3" /> College Verified
-                </span>
-              )}
-              {emailFeedback?.valid && !emailFeedback?.isEducational && (
-                <span className="text-[10px] font-bold text-sky-500 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" /> Verified Address
-                </span>
-              )}
-            </div>
-            <div className="relative">
-              <Mail className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => handleEmailChange(e.target.value)}
-                placeholder="student@college.edu or name@gmail.com"
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-white"
-              />
-            </div>
-
-            {emailFeedback && !emailFeedback.valid && (
-              <p className="mt-1 text-[10px] text-rose-500 font-medium">
-                {emailFeedback.reason}
-              </p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                Age (Optional)
-              </label>
-              <input
-                type="number"
-                min="10"
-                max="100"
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                placeholder="e.g. 21"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-white"
-              />
-            </div>
-            <div className="flex flex-col justify-end">
-              <button
-                type="submit"
-                disabled={loadingProvider !== null}
-                className="w-full py-2 px-3 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                {loadingProvider === 'email' ? (
-                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <Lock className="w-3 h-3" />
-                    <span>Enter Tools</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </form>
-
         {/* Security & Spam Prevention Badge */}
-        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400">
-          <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-          <span>
-            Strict zero-spam policy: Temp & disposable emails are disallowed. Live sync with Supabase security.
-          </span>
+        <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800/80 text-center">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold mb-1.5">
+            <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+            <span>Strict Zero-Temp Mail Policy • Live Supabase Ban Sync</span>
+          </div>
+          <p className="text-[10px] text-slate-400 dark:text-slate-500 leading-relaxed">
+            Only 100% verified accounts via Google, GitHub, or X are authorized. Disposable accounts from 17,000+ domains are blocked dynamically.
+          </p>
         </div>
       </div>
     </div>

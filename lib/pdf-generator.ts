@@ -117,21 +117,16 @@ export class NotesPdfGenerator {
         logoSize
       );
 
-      // Badge Text Lines (Professional, clean without hyphens or symbols)
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setFontSize(5.2);
-      this.doc.setTextColor(100, 116, 139);
-      this.doc.text('POWERED BY', badgeX + 13.5, badgeY + 4.2);
-
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setFontSize(7.2);
-      this.doc.setTextColor(15, 23, 42);
-      this.doc.text('College Study', badgeX + 13.5, badgeY + 7.8);
-
+      // Badge Text Lines (Clean, clickable brand without raw URL text)
       this.doc.setFont('helvetica', 'bold');
       this.doc.setFontSize(5.5);
-      this.doc.setTextColor(2, 132, 199);
-      this.doc.textWithLink('college-study.netlify.app', badgeX + 13.5, badgeY + 11.2, {
+      this.doc.setTextColor(100, 116, 139);
+      this.doc.text('POWERED BY', badgeX + 13.5, badgeY + 4.8);
+
+      this.doc.setFont('helvetica', 'bold');
+      this.doc.setFontSize(7.6);
+      this.doc.setTextColor(15, 23, 42);
+      this.doc.textWithLink('College Study', badgeX + 13.5, badgeY + 9.5, {
         url: APP_CONFIG.partner.url,
       });
 
@@ -690,13 +685,9 @@ export class NotesPdfGenerator {
 
           this.doc.addImage(COLLEGE_STUDY_LOGO_B64, 'JPEG', bX + 1.2, bY + 1.2, 7.6, 7.6);
           this.doc.setFont('helvetica', 'bold');
-          this.doc.setFontSize(5.8);
+          this.doc.setFontSize(6.5);
           this.doc.setTextColor(15, 23, 42);
-          this.doc.text('College Study', bX + 10.2, bY + 4.5);
-          this.doc.setFont('helvetica', 'bold');
-          this.doc.setFontSize(4.8);
-          this.doc.setTextColor(2, 132, 199);
-          this.doc.textWithLink('college-study.netlify.app', bX + 10.2, bY + 7.8, { url: APP_CONFIG.partner.url });
+          this.doc.textWithLink('College Study', bX + 10.2, bY + 6.2, { url: APP_CONFIG.partner.url });
           if ((this.doc as any).link) {
             (this.doc as any).link(bX, bY, bW, bH, { url: APP_CONFIG.partner.url });
           }

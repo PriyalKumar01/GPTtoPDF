@@ -116,7 +116,8 @@ data class PresentationSlideData(
     val images: List<Bitmap> = emptyList(),
     val tableRows: List<List<String>> = emptyList(),
     val isDocumentPage: Boolean = false,
-    val isSpreadsheetPage: Boolean = false
+    val isSpreadsheetPage: Boolean = false,
+    val blocks: List<DocxBlock> = emptyList()
 )
 
 /**
@@ -2416,35 +2417,7 @@ class QwikSaveClient(
                 return@withContext Result.failure(Exception("Cannot read Word document content. Ensure valid .docx file."))
             }
 
-            val pages = mutableListOf<PresentationSlideData>()
-            var currentPageNum = 1
-            var docMainTitle = "Word Document"
-            var currentTitle = ""
-            var currentParagraphs = mutableListOf<String>()
-            var currentImages = mutableListOf<Bitmap>()
-            var currentTableRows = mutableListOf<List<String>>()
-            var currentHeightEstimate = 0f
-            val maxPageHeight = 680f // points usable on standard A4 portrait page
-
-            fun flushPage() {
-                if (currentParagraphs.isNotEmpty() || currentImages.isNotEmpty() || currentTableRows.isNotEmpty()) {
-                    val pageTitle = currentTitle.ifBlank { docMainTitle }
-                    pages.add(
-                        PresentationSlideData(
-                            slideNum = currentPageNum++,
-                            title = pageTitle,
-                            paragraphs = currentParagraphs.toList(),
-                            images = currentImages.toList(),
-                            tableRows = currentTableRows.toList(),
-                            isDocumentPage = true
-                        )
-                    )
-                    currentParagraphs = mutableListOf()
-                    currentImages = mutableListOf()
-                    currentTableRows = mutableListOf()
-                    currentHeightEstimate = 0f
-                }
-            }
+            val allBlocks = mutableListOf<DocxBlock>()
 
             // Extract body contents in natural document sequence
             val bodyMatch = Regex("<w:body>(.*?)</w:body>", RegexOption.DOT_MATCHES_ALL).find(documentXml)
@@ -2455,84 +2428,124 @@ class QwikSaveClient(
                 val blockXml = blockMatch.groupValues[1]
 
                 if (blockXml.startsWith("<w:tbl")) {
-                    // Parse structured table
+                    // Parse structured table preserving cell grid
                     val tableMatrix = mutableListOf<List<String>>()
                     Regex("<w:tr[ >](.*?)</w:tr>", RegexOption.DOT_MATCHES_ALL).findAll(blockXml).forEach { trMatch ->
                         val rowCells = mutableListOf<String>()
                         Regex("<w:tc[ >](.*?)</w:tc>", RegexOption.DOT_MATCHES_ALL).findAll(trMatch.groupValues[1]).forEach { tcMatch ->
                             val cellText = Regex("<w:t[ >](.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
                                 .findAll(tcMatch.groupValues[1])
-                                .map { it.groupValues[1].trim() }
-                                .filter { it.isNotBlank() }
-                                .joinToString(" ")
+                                .map { it.groupValues[1] }
+                                .joinToString("")
                                 .trim()
                             rowCells.add(cellText)
                         }
-                        if (rowCells.isNotEmpty()) {
+                        if (rowCells.any { it.isNotBlank() }) {
                             tableMatrix.add(rowCells)
                         }
                     }
 
                     if (tableMatrix.isNotEmpty()) {
-                        val tableHeight = tableMatrix.size * 26f + 20f
-                        if (currentHeightEstimate + tableHeight > maxPageHeight && (currentParagraphs.isNotEmpty() || currentTableRows.isNotEmpty())) {
-                            flushPage()
-                        }
-                        currentTableRows.addAll(tableMatrix)
-                        currentHeightEstimate += tableHeight
+                        allBlocks.add(DocxBlock.TableBlock(tableMatrix))
                     }
                 } else {
-                    // Parse paragraph
+                    // Check for embedded images in this paragraph
                     Regex("""(?:embed|r:embed)="([^"]+)"""").findAll(blockXml).forEach { emb ->
                         val rId = emb.groupValues[1]
                         val target = relMap[rId]
                         if (target != null && docImages.containsKey(target)) {
-                            docImages[target]?.let {
-                                if (!currentImages.contains(it)) {
-                                    currentImages.add(it)
-                                    currentHeightEstimate += 160f
-                                }
+                            docImages[target]?.let { bmp ->
+                                allBlocks.add(DocxBlock.ImageBlock(bmp))
                             }
                         }
                     }
 
+                    // Extract text runs preserving words
                     val text = Regex("<w:t[ >](.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
                         .findAll(blockXml)
-                        .map { it.groupValues[1].trim() }
-                        .filter { it.isNotBlank() }
-                        .joinToString(" ")
+                        .map { it.groupValues[1] }
+                        .joinToString("")
                         .trim()
 
                     if (text.isNotBlank()) {
-                        val isHeading = blockXml.contains("Heading", ignoreCase = true) ||
-                                blockXml.contains("Title", ignoreCase = true) ||
-                                (text.length < 50 && (text.contains("Assignment", ignoreCase = true) || text.contains("Project Management", ignoreCase = true)))
+                        val isExplicitHeading = blockXml.contains("Heading", ignoreCase = true) || blockXml.contains("Title", ignoreCase = true)
+                        val isAssignmentHeader = text.length < 60 && (text.contains("Assignment", ignoreCase = true) || text.contains("Project Management", ignoreCase = true) || text.contains("Due Date", ignoreCase = true) || text.contains("Class:", ignoreCase = true))
+                        val isHeading = isExplicitHeading || isAssignmentHeader
+                        val isBullet = blockXml.contains("<w:numPr>") || blockXml.contains("bullet", ignoreCase = true) || text.startsWith("•") || text.startsWith("- ")
+                        val cleanText = if (isBullet && (text.startsWith("•") || text.startsWith("- "))) text.substring(1).trim() else text
 
-                        if (docMainTitle == "Word Document" && text.length < 60) {
-                            docMainTitle = text
-                        }
-
-                        val estimatedLines = (text.length / 65) + 1
-                        val paraHeight = (estimatedLines * 16f) + 8f
-
-                        if (currentHeightEstimate + paraHeight > maxPageHeight && currentParagraphs.isNotEmpty()) {
-                            flushPage()
-                        }
-
-                        if (isHeading && currentTitle.isBlank()) {
-                            currentTitle = text
+                        if (isHeading) {
+                            val level = if (blockXml.contains("Heading1", ignoreCase = true) || blockXml.contains("Title", ignoreCase = true) || text.equals("Assignment", ignoreCase = true)) 1 else 2
+                            allBlocks.add(DocxBlock.Heading(cleanText, level))
                         } else {
-                            currentParagraphs.add(text)
+                            allBlocks.add(DocxBlock.Paragraph(cleanText, isBullet = isBullet))
                         }
-                        currentHeightEstimate += paraHeight
                     }
                 }
             }
 
-            flushPage()
+            if (allBlocks.isEmpty()) {
+                return@withContext Result.failure(Exception("No readable text found in Word document."))
+            }
+
+            // Paginate blocks onto portrait A4 pages (595 x 842 pt, printable height 720 pt)
+            val pages = mutableListOf<PresentationSlideData>()
+            var currentPageBlocks = mutableListOf<DocxBlock>()
+            var currentHeight = 0f
+            var pageNum = 1
+            val maxPrintableHeight = 710f
+
+            val firstTitle = allBlocks.filterIsInstance<DocxBlock.Heading>().firstOrNull()?.text ?: "Word Document"
+
+            fun flushCurrentPage() {
+                if (currentPageBlocks.isNotEmpty()) {
+                    pages.add(
+                        PresentationSlideData(
+                            slideNum = pageNum++,
+                            title = firstTitle,
+                            paragraphs = currentPageBlocks.filterIsInstance<DocxBlock.Paragraph>().map { it.text },
+                            images = currentPageBlocks.filterIsInstance<DocxBlock.ImageBlock>().map { it.bitmap },
+                            tableRows = currentPageBlocks.filterIsInstance<DocxBlock.TableBlock>().flatMap { it.rows },
+                            isDocumentPage = true,
+                            blocks = currentPageBlocks.toList()
+                        )
+                    )
+                    currentPageBlocks = mutableListOf()
+                    currentHeight = 0f
+                }
+            }
+
+            for (block in allBlocks) {
+                val blockHeight = when (block) {
+                    is DocxBlock.Heading -> {
+                        val lines = (block.text.length / 50) + 1
+                        lines * (if (block.level == 1) 26f else 22f) + 14f
+                    }
+                    is DocxBlock.Paragraph -> {
+                        val lines = (block.text.length / 75) + 1
+                        lines * 16.5f + 7f
+                    }
+                    is DocxBlock.TableBlock -> {
+                        block.rows.size * 25f + 18f
+                    }
+                    is DocxBlock.ImageBlock -> {
+                        val h = (block.bitmap.height.toFloat() / block.bitmap.width.toFloat()) * 515f
+                        h.coerceIn(80f, 260f) + 12f
+                    }
+                }
+
+                if (currentHeight + blockHeight > maxPrintableHeight && currentPageBlocks.isNotEmpty()) {
+                    flushCurrentPage()
+                }
+
+                currentPageBlocks.add(block)
+                currentHeight += blockHeight
+            }
+
+            flushCurrentPage()
 
             if (pages.isEmpty()) {
-                Result.failure(Exception("No readable text found in Word document."))
+                Result.failure(Exception("No readable content in Word document."))
             } else {
                 Result.success(pages)
             }
@@ -2749,12 +2762,13 @@ class QwikSaveClient(
                 var curY = margin + 10f
 
                 if (isDoc) {
-                    // Clean Document Header (A4 Portrait)
-                    if (slide.title.isNotBlank()) {
-                        canvas.drawText(slide.title, margin + 4f, curY + 16f, titlePaint)
-                        curY += 28f
-                        canvas.drawLine(margin, curY, pageWidth - margin, curY, borderPaint)
+                    // Clean Document Header (A4 Portrait Academic Flow)
+                    if (index > 0 && slide.title.isNotBlank()) {
+                        canvas.drawText(slide.title.take(55), margin + 4f, curY + 10f, footerPaint)
+                        canvas.drawText("Page ${index + 1} of $totalSlides", pageWidth - margin - 75f, curY + 10f, footerPaint)
                         curY += 16f
+                        canvas.drawLine(margin, curY, pageWidth - margin, curY, borderPaint)
+                        curY += 14f
                     }
                 } else if (isSheet) {
                     // Spreadsheet Header Banner
@@ -2778,94 +2792,203 @@ class QwikSaveClient(
                 val bottomLimitY = pageHeight - margin - 25f
                 val contentWidth = pageWidth - 2 * margin
 
-                // 1. Draw structured Table if present
-                if (slide.tableRows.isNotEmpty()) {
-                    val tableRows = slide.tableRows
-                    val numCols = tableRows.maxOfOrNull { it.size } ?: 1
-                    if (numCols > 0) {
-                        val colW = contentWidth / numCols.toFloat()
-
-                        tableRows.forEachIndexed { rIdx, row ->
-                            val isHeader = (rIdx == 0)
-                            var maxRowH = 22f
-                            val cellLayouts = mutableListOf<StaticLayout>()
-
-                            for (c in 0 until numCols) {
-                                val text = if (c < row.size) row[c].trim() else ""
-                                val p = if (isHeader) titlePaint else bodyPaint
-                                val pCloned = TextPaint(p).apply { textSize = if (isHeader) 10.5f else 10f }
-                                val cellW = (colW - 8f).toInt().coerceAtLeast(10)
-                                val l = StaticLayout.Builder.obtain(text, 0, text.length, pCloned, cellW)
+                if (isDoc && slide.blocks.isNotEmpty()) {
+                    // Sequential DocxBlock Rendering preserving exact document flow
+                    for (block in slide.blocks) {
+                        if (curY >= bottomLimitY - 10f) break
+                        when (block) {
+                            is DocxBlock.Heading -> {
+                                val hPaint = if (block.level == 1) titlePaint else subtitlePaint
+                                val hLayout = StaticLayout.Builder.obtain(block.text, 0, block.text.length, hPaint, contentWidth.toInt())
                                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                                    .setLineSpacing(2f, 1f)
+                                    .setLineSpacing(3f, 1f)
                                     .build()
-                                cellLayouts.add(l)
-                                if (l.height + 8f > maxRowH) {
-                                    maxRowH = l.height + 8f
+                                if (curY + hLayout.height < bottomLimitY) {
+                                    canvas.save()
+                                    canvas.translate(margin, curY)
+                                    hLayout.draw(canvas)
+                                    canvas.restore()
+                                    curY += hLayout.height + 8f
                                 }
                             }
+                            is DocxBlock.Paragraph -> {
+                                val isBullet = block.isBullet
+                                val textStartX = margin + (if (isBullet) 14f else 0f)
+                                val textW = (contentWidth - (if (isBullet) 14f else 0f)).toInt().coerceAtLeast(50)
 
-                            if (curY + maxRowH < bottomLimitY) {
-                                val rowRect = RectF(margin, curY, margin + contentWidth, curY + maxRowH)
-                                if (isHeader) {
-                                    canvas.drawRect(rowRect, headerBgPaint)
-                                } else if (rIdx % 2 == 1) {
-                                    canvas.drawRect(rowRect, zebraBgPaint)
+                                val pLayout = StaticLayout.Builder.obtain(block.text, 0, block.text.length, bodyPaint, textW)
+                                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                                    .setLineSpacing(2.5f, 1f)
+                                    .build()
+
+                                if (curY + pLayout.height < bottomLimitY) {
+                                    if (isBullet) {
+                                        canvas.drawCircle(margin + 4f, curY + 7f, 2.5f, bulletDotPaint)
+                                    }
+                                    canvas.save()
+                                    canvas.translate(textStartX, curY)
+                                    pLayout.draw(canvas)
+                                    canvas.restore()
+                                    curY += pLayout.height + 6f
                                 }
+                            }
+                            is DocxBlock.TableBlock -> {
+                                val tableRows = block.rows
+                                val numCols = tableRows.maxOfOrNull { it.size } ?: 1
+                                if (numCols > 0) {
+                                    val colW = contentWidth / numCols.toFloat()
+                                    tableRows.forEachIndexed { rIdx, row ->
+                                        val isHeader = (rIdx == 0)
+                                        var maxRowH = 22f
+                                        val cellLayouts = mutableListOf<StaticLayout>()
+
+                                        for (c in 0 until numCols) {
+                                            val text = if (c < row.size) row[c].trim() else ""
+                                            val p = if (isHeader) titlePaint else bodyPaint
+                                            val pCloned = TextPaint(p).apply { textSize = if (isHeader) 10.5f else 10f }
+                                            val cellW = (colW - 8f).toInt().coerceAtLeast(10)
+                                            val l = StaticLayout.Builder.obtain(text, 0, text.length, pCloned, cellW)
+                                                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                                                .setLineSpacing(2f, 1f)
+                                                .build()
+                                            cellLayouts.add(l)
+                                            if (l.height + 8f > maxRowH) {
+                                                maxRowH = l.height + 8f
+                                            }
+                                        }
+
+                                        if (curY + maxRowH < bottomLimitY) {
+                                            val rowRect = RectF(margin, curY, margin + contentWidth, curY + maxRowH)
+                                            if (isHeader) {
+                                                canvas.drawRect(rowRect, headerBgPaint)
+                                            } else if (rIdx % 2 == 1) {
+                                                canvas.drawRect(rowRect, zebraBgPaint)
+                                            }
+
+                                            for (c in 0 until numCols) {
+                                                val cellX = margin + (c * colW)
+                                                val cellRect = RectF(cellX, curY, cellX + colW, curY + maxRowH)
+                                                canvas.drawRect(cellRect, borderPaint)
+
+                                                val l = cellLayouts[c]
+                                                val tY = curY + ((maxRowH - l.height) / 2f).coerceAtLeast(3f)
+                                                canvas.save()
+                                                canvas.translate(cellX + 4f, tY)
+                                                l.draw(canvas)
+                                                canvas.restore()
+                                            }
+                                            curY += maxRowH
+                                        }
+                                    }
+                                    curY += 10f
+                                }
+                            }
+                            is DocxBlock.ImageBlock -> {
+                                val img = block.bitmap
+                                val scale = minOf(contentWidth / img.width.toFloat(), 250f / img.height.toFloat(), 1f)
+                                val dW = img.width * scale
+                                val dH = img.height * scale
+                                if (curY + dH < bottomLimitY) {
+                                    val dLeft = margin + (contentWidth - dW) / 2f
+                                    val dest = RectF(dLeft, curY, dLeft + dW, curY + dH)
+                                    canvas.drawBitmap(img, null, dest, null)
+                                    canvas.drawRoundRect(dest, 4f, 4f, borderPaint)
+                                    curY += dH + 8f
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Presentation Slide / Spreadsheet Fallback Rendering
+                    // 1. Draw structured Table if present
+                    if (slide.tableRows.isNotEmpty()) {
+                        val tableRows = slide.tableRows
+                        val numCols = tableRows.maxOfOrNull { it.size } ?: 1
+                        if (numCols > 0) {
+                            val colW = contentWidth / numCols.toFloat()
+
+                            tableRows.forEachIndexed { rIdx, row ->
+                                val isHeader = (rIdx == 0)
+                                var maxRowH = 22f
+                                val cellLayouts = mutableListOf<StaticLayout>()
 
                                 for (c in 0 until numCols) {
-                                    val cellX = margin + (c * colW)
-                                    val cellRect = RectF(cellX, curY, cellX + colW, curY + maxRowH)
-                                    canvas.drawRect(cellRect, borderPaint)
-
-                                    val l = cellLayouts[c]
-                                    val tY = curY + ((maxRowH - l.height) / 2f).coerceAtLeast(3f)
-                                    canvas.save()
-                                    canvas.translate(cellX + 4f, tY)
-                                    l.draw(canvas)
-                                    canvas.restore()
+                                    val text = if (c < row.size) row[c].trim() else ""
+                                    val p = if (isHeader) titlePaint else bodyPaint
+                                    val pCloned = TextPaint(p).apply { textSize = if (isHeader) 10.5f else 10f }
+                                    val cellW = (colW - 8f).toInt().coerceAtLeast(10)
+                                    val l = StaticLayout.Builder.obtain(text, 0, text.length, pCloned, cellW)
+                                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                                        .setLineSpacing(2f, 1f)
+                                        .build()
+                                    cellLayouts.add(l)
+                                    if (l.height + 8f > maxRowH) {
+                                        maxRowH = l.height + 8f
+                                    }
                                 }
-                                curY += maxRowH
+
+                                if (curY + maxRowH < bottomLimitY) {
+                                    val rowRect = RectF(margin, curY, margin + contentWidth, curY + maxRowH)
+                                    if (isHeader) {
+                                        canvas.drawRect(rowRect, headerBgPaint)
+                                    } else if (rIdx % 2 == 1) {
+                                        canvas.drawRect(rowRect, zebraBgPaint)
+                                    }
+
+                                    for (c in 0 until numCols) {
+                                        val cellX = margin + (c * colW)
+                                        val cellRect = RectF(cellX, curY, cellX + colW, curY + maxRowH)
+                                        canvas.drawRect(cellRect, borderPaint)
+
+                                        val l = cellLayouts[c]
+                                        val tY = curY + ((maxRowH - l.height) / 2f).coerceAtLeast(3f)
+                                        canvas.save()
+                                        canvas.translate(cellX + 4f, tY)
+                                        l.draw(canvas)
+                                        canvas.restore()
+                                    }
+                                    curY += maxRowH
+                                }
                             }
+                            curY += 12f
                         }
-                        curY += 12f
                     }
-                }
 
-                // 2. Draw paragraphs / body text
-                slide.paragraphs.forEach { para ->
-                    if (curY < bottomLimitY - 15f) {
-                        val textStartX = margin + if (!isDoc) 16f else 4f
-                        val textW = (contentWidth - if (!isDoc) 20f else 8f).toInt().coerceAtLeast(50)
+                    // 2. Draw paragraphs / body text
+                    slide.paragraphs.forEach { para ->
+                        if (curY < bottomLimitY - 15f) {
+                            val textStartX = margin + if (!isDoc) 16f else 4f
+                            val textW = (contentWidth - if (!isDoc) 20f else 8f).toInt().coerceAtLeast(50)
 
-                        if (!isDoc) {
-                            canvas.drawCircle(margin + 4f, curY + 6f, 3f, bulletDotPaint)
+                            if (!isDoc) {
+                                canvas.drawCircle(margin + 4f, curY + 6f, 3f, bulletDotPaint)
+                            }
+
+                            val layout = StaticLayout.Builder.obtain(para, 0, para.length, bodyPaint, textW)
+                                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                                .setLineSpacing(3f, 1f)
+                                .build()
+
+                            canvas.save()
+                            canvas.translate(textStartX, curY)
+                            layout.draw(canvas)
+                            canvas.restore()
+                            curY += layout.height + if (isDoc) 8f else 10f
                         }
-
-                        val layout = StaticLayout.Builder.obtain(para, 0, para.length, bodyPaint, textW)
-                            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                            .setLineSpacing(3f, 1f)
-                            .build()
-
-                        canvas.save()
-                        canvas.translate(textStartX, curY)
-                        layout.draw(canvas)
-                        canvas.restore()
-                        curY += layout.height + if (isDoc) 8f else 10f
                     }
-                }
 
-                // 3. Draw embedded figures
-                if (slide.images.isNotEmpty() && curY < bottomLimitY - 50f) {
-                    val imgAvailH = bottomLimitY - curY - 10f
-                    val firstImg = slide.images.first()
-                    val scale = minOf(contentWidth / firstImg.width.toFloat(), imgAvailH / firstImg.height.toFloat(), 1f)
-                    val dW = firstImg.width * scale
-                    val dH = firstImg.height * scale
-                    val dLeft = margin + (contentWidth - dW) / 2f
-                    val dest = RectF(dLeft, curY, dLeft + dW, curY + dH)
-                    canvas.drawBitmap(firstImg, null, dest, null)
-                    canvas.drawRoundRect(dest, 4f, 4f, borderPaint)
+                    // 3. Draw embedded figures
+                    if (slide.images.isNotEmpty() && curY < bottomLimitY - 50f) {
+                        val imgAvailH = bottomLimitY - curY - 10f
+                        val firstImg = slide.images.first()
+                        val scale = minOf(contentWidth / firstImg.width.toFloat(), imgAvailH / firstImg.height.toFloat(), 1f)
+                        val dW = firstImg.width * scale
+                        val dH = firstImg.height * scale
+                        val dLeft = margin + (contentWidth - dW) / 2f
+                        val dest = RectF(dLeft, curY, dLeft + dW, curY + dH)
+                        canvas.drawBitmap(firstImg, null, dest, null)
+                        canvas.drawRoundRect(dest, 4f, 4f, borderPaint)
+                    }
                 }
 
                 // Footer row

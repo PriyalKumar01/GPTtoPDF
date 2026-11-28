@@ -400,11 +400,11 @@ object DocumentImageProcessor {
      * banner lines, star accents, and authentic rotation angle.
      */
     fun drawRubberStampWatermark(c: Canvas, width: Int, height: Int, wm: PlacedWatermark) {
-        val cx = width * wm.normalizedX.coerceIn(0.12f, 0.88f)
-        val cy = height * wm.normalizedY.coerceIn(0.12f, 0.88f)
+        val cx = width * wm.normalizedX.coerceIn(0.18f, 0.82f)
+        val cy = height * wm.normalizedY.coerceIn(0.18f, 0.82f)
         val minDim = Math.min(width, height).toFloat()
         val alphaVal = (wm.opacity.coerceIn(0.10f, 0.95f) * 255).toInt()
-        val radius = minDim * (wm.scale * 0.5f).coerceIn(0.10f, 0.38f)
+        val radius = minDim * (wm.scale * 0.40f).coerceIn(0.10f, 0.32f)
 
         when (wm.badgePreset) {
             "STAMP_APPROVED" -> {
@@ -443,14 +443,14 @@ object DocumentImageProcessor {
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
                     alpha = alphaVal
-                    textSize = radius * 0.40f
+                    textSize = radius * 0.38f
                     textAlign = Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
                 }
-                val maxCenterW = bannerHalfW * 1.8f
+                val maxCenterW = bannerHalfW * 1.6f
                 val appW = textPaint.measureText("APPROVED")
                 if (appW > maxCenterW) {
-                    textPaint.textSize = (radius * 0.40f) * (maxCenterW / appW)
+                    textPaint.textSize = (radius * 0.38f) * (maxCenterW / appW)
                 }
                 c.drawText("APPROVED", cx, cy + radius * 0.13f, textPaint)
 
@@ -458,7 +458,7 @@ object DocumentImageProcessor {
                 val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
                     alpha = (alphaVal * 0.9f).toInt()
-                    textSize = radius * 0.13f
+                    textSize = radius * 0.12f
                     textAlign = Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
                 }
@@ -467,7 +467,7 @@ object DocumentImageProcessor {
                 val bottomLabel = "★ QWIKSAVE VERIFIED ★"
                 val topW = subPaint.measureText(topLabel)
                 if (topW > maxArcW) {
-                    subPaint.textSize = (radius * 0.13f) * (maxArcW / topW)
+                    subPaint.textSize = (radius * 0.12f) * (maxArcW / topW)
                 }
                 c.drawText(topLabel, cx, cy - radius * 0.46f, subPaint)
                 c.drawText(bottomLabel, cx, cy + radius * 0.58f, subPaint)
@@ -507,16 +507,21 @@ object DocumentImageProcessor {
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
                     alpha = alphaVal
-                    textSize = radius * 0.38f
+                    textSize = radius * 0.36f
                     textAlign = Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                }
+                val maxCenterW = bannerHalfW * 1.6f
+                val verW = textPaint.measureText("VERIFIED")
+                if (verW > maxCenterW) {
+                    textPaint.textSize = (radius * 0.36f) * (maxCenterW / verW)
                 }
                 c.drawText("VERIFIED", cx, cy + radius * 0.13f, textPaint)
 
                 val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
                     alpha = (alphaVal * 0.9f).toInt()
-                    textSize = radius * 0.13f
+                    textSize = radius * 0.12f
                     textAlign = Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
                 }
@@ -525,19 +530,20 @@ object DocumentImageProcessor {
                 val bottomLabel = "★ ACADEMIC & LEGAL ★"
                 val topW = subPaint.measureText(topLabel)
                 if (topW > maxArcW) {
-                    subPaint.textSize = (radius * 0.13f) * (maxArcW / topW)
+                    subPaint.textSize = (radius * 0.12f) * (maxArcW / topW)
                 }
                 c.drawText(topLabel, cx, cy - radius * 0.46f, subPaint)
                 c.drawText(bottomLabel, cx, cy + radius * 0.58f, subPaint)
                 c.restore()
             }
             "BADGE_CONFIDENTIAL" -> {
-                // Red Angled Rectangular Stamp
+                // Red Angled Rectangular Stamp bounded to document
                 val stampColor = android.graphics.Color.rgb(220, 38, 38) // Red
                 c.save()
-                c.rotate(-22f, cx, cy)
-                val boxW = minDim * 0.76f
-                val boxH = minDim * 0.22f
+                c.rotate(-18f, cx, cy)
+                val scaleFactor = wm.scale.coerceIn(0.20f, 0.60f)
+                val boxW = minDim * 0.80f * scaleFactor
+                val boxH = boxW * 0.30f
                 val left = cx - boxW / 2f
                 val top = cy - boxH / 2f
 
@@ -545,17 +551,18 @@ object DocumentImageProcessor {
                     color = stampColor
                     alpha = alphaVal
                     style = Paint.Style.STROKE
-                    strokeWidth = minDim * 0.014f
+                    strokeWidth = boxH * 0.08f
                 }
-                c.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 12f, 12f, outerRectPaint)
+                c.drawRoundRect(RectF(left, top, left + boxW, top + boxH), boxH * 0.15f, boxH * 0.15f, outerRectPaint)
 
                 val innerRectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
                     alpha = alphaVal
                     style = Paint.Style.STROKE
-                    strokeWidth = minDim * 0.006f
+                    strokeWidth = boxH * 0.035f
                 }
-                c.drawRoundRect(RectF(left + 8f, top + 8f, left + boxW - 8f, top + boxH - 8f), 8f, 8f, innerRectPaint)
+                val innerPad = boxH * 0.10f
+                c.drawRoundRect(RectF(left + innerPad, top + innerPad, left + boxW - innerPad, top + boxH - innerPad), boxH * 0.10f, boxH * 0.10f, innerRectPaint)
 
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
@@ -564,16 +571,22 @@ object DocumentImageProcessor {
                     textAlign = Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
                 }
+                val maxTextW = boxW * 0.80f
+                val measuredW = textPaint.measureText("CONFIDENTIAL")
+                if (measuredW > maxTextW) {
+                    textPaint.textSize = (boxH * 0.48f) * (maxTextW / measuredW)
+                }
                 c.drawText("CONFIDENTIAL", cx, cy + boxH * 0.16f, textPaint)
                 c.restore()
             }
             "BADGE_DRAFT" -> {
-                // Amber/Orange Angled Stamp
+                // Amber/Orange Angled Stamp bounded to document
                 val stampColor = android.graphics.Color.rgb(217, 119, 6) // Amber
                 c.save()
-                c.rotate(-18f, cx, cy)
-                val boxW = minDim * 0.68f
-                val boxH = minDim * 0.20f
+                c.rotate(-16f, cx, cy)
+                val scaleFactor = wm.scale.coerceIn(0.20f, 0.60f)
+                val boxW = minDim * 0.70f * scaleFactor
+                val boxH = boxW * 0.32f
                 val left = cx - boxW / 2f
                 val top = cy - boxH / 2f
 
@@ -581,9 +594,9 @@ object DocumentImageProcessor {
                     color = stampColor
                     alpha = alphaVal
                     style = Paint.Style.STROKE
-                    strokeWidth = minDim * 0.012f
+                    strokeWidth = boxH * 0.08f
                 }
-                c.drawRoundRect(RectF(left, top, left + boxW, top + boxH), 10f, 10f, outerRectPaint)
+                c.drawRoundRect(RectF(left, top, left + boxW, top + boxH), boxH * 0.15f, boxH * 0.15f, outerRectPaint)
 
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
@@ -592,15 +605,20 @@ object DocumentImageProcessor {
                     textAlign = Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
                 }
+                val maxTextW = boxW * 0.80f
+                val measuredW = textPaint.measureText("DRAFT")
+                if (measuredW > maxTextW) {
+                    textPaint.textSize = (boxH * 0.50f) * (maxTextW / measuredW)
+                }
                 c.drawText("DRAFT", cx, cy + boxH * 0.17f, textPaint)
                 c.restore()
             }
             "STAMP_OFFICIAL" -> {
-                // Navy Blue Circular Stamp
+                // Navy Blue Circular Stamp bounded to document
                 val stampColor = android.graphics.Color.rgb(30, 58, 138) // Deep Blue
                 c.save()
                 c.rotate(-15f, cx, cy)
-                val radius = minDim * 0.22f
+                val radius = minDim * (wm.scale * 0.40f).coerceIn(0.10f, 0.32f)
 
                 val outerCirclePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
@@ -629,21 +647,33 @@ object DocumentImageProcessor {
                 val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
                     alpha = alphaVal
-                    textSize = radius * 0.44f
+                    textSize = radius * 0.38f
                     textAlign = Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
                 }
-                c.drawText("OFFICIAL", cx, cy + radius * 0.14f, textPaint)
+                val maxCenterW = bannerHalfW * 1.6f
+                val offW = textPaint.measureText("OFFICIAL")
+                if (offW > maxCenterW) {
+                    textPaint.textSize = (radius * 0.38f) * (maxCenterW / offW)
+                }
+                c.drawText("OFFICIAL", cx, cy + radius * 0.13f, textPaint)
 
                 val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = stampColor
                     alpha = (alphaVal * 0.9f).toInt()
-                    textSize = radius * 0.15f
+                    textSize = radius * 0.12f
                     textAlign = Paint.Align.CENTER
                     typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
                 }
-                c.drawText("★ VERIFIED DOCUMENT ★", cx, cy - radius * 0.46f, subPaint)
-                c.drawText("★ AUTHENTIC SEAL ★", cx, cy + radius * 0.62f, subPaint)
+                val maxArcW = radius * 1.25f
+                val topLabel = "★ ACADEMIC VERIFIED ★"
+                val bottomLabel = "★ SEAL OF RECORD ★"
+                val topW = subPaint.measureText(topLabel)
+                if (topW > maxArcW) {
+                    subPaint.textSize = (radius * 0.12f) * (maxArcW / topW)
+                }
+                c.drawText(topLabel, cx, cy - radius * 0.46f, subPaint)
+                c.drawText(bottomLabel, cx, cy + radius * 0.58f, subPaint)
                 c.restore()
             }
         }

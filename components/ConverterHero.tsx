@@ -725,11 +725,20 @@ export function ConverterHero({
         {errorMsg && (
           <div className="mt-4 p-3 bg-red-50 dark:bg-[#EF4444]/10 border border-red-200 dark:border-[#EF4444]/30 rounded-[2px] flex items-start gap-2.5 text-xs text-red-600 dark:text-[#EF4444]">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-medium">{errorMsg}</p>
-              <p className="text-slate-600 dark:text-[#94A3B8]">
-                Tip: You can switch to the <strong>Direct Text / Markdown</strong> tab above and paste your notes directly.
-              </p>
+            <div className="space-y-1.5 flex-1">
+              <p className="font-semibold">{errorMsg}</p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('direct');
+                    setErrorMsg(null);
+                  }}
+                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded text-[11px] transition-colors"
+                >
+                  Switch to Paste Text Tab →
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -738,7 +747,7 @@ export function ConverterHero({
         <div className="mt-5 pt-4 border-t border-slate-200 dark:border-[#263448] flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-slate-500 dark:text-[#64748B]">
           <span className="flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-[#22C55E]" />
-            No account required
+            100% Verified Access
           </span>
           <span className="flex items-center gap-1.5">
             <Zap className="w-3.5 h-3.5 text-[#3B82F6]" />
