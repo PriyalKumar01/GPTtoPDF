@@ -42,10 +42,10 @@ export function AuthModal({
       const res = await fetch(`/api/auth?provider=${provider}`);
       const data = await res.json();
 
-      if (data.success && data.authUrl) {
+      if (data.success && data.authUrl && data.isConfigured !== false) {
         window.location.href = data.authUrl;
       } else {
-        setErrorMessage(data.error || `Failed to initiate ${provider} sign-in.`);
+        setErrorMessage(data.error || `Failed to initiate ${provider} sign-in. Missing credentials.`);
         setLoadingProvider(null);
       }
     } catch (err: any) {

@@ -36,8 +36,8 @@ const OAUTH_CONFIG = {
     tokenUrl: 'https://api.twitter.com/2/oauth2/token',
     userInfoUrl: 'https://api.twitter.com/2/users/me?user.fields=id,name,username,profile_image_url',
     scope: 'users.read tweet.read',
-    clientId: process.env.X_CLIENT_ID || '',
-    clientSecret: process.env.X_CLIENT_SECRET || '',
+    clientId: process.env.X_CLIENT_ID || process.env.TWITTER_CLIENT_ID || '',
+    clientSecret: process.env.X_CLIENT_SECRET || process.env.TWITTER_CLIENT_SECRET || '',
   },
 };
 
@@ -52,7 +52,20 @@ export async function GET(request: NextRequest) {
   const config = OAUTH_CONFIG[provider];
 
   if (!config) {
-    return NextResponse.json({ error: 'Unsupported provider' }, { status: 400 });
+    return NextResponse.json({ success: false, error: 'Unsupported provider' }, { status: 400 });
+  }
+
+  if (!config.clientId) {
+    const providerName = provider === 'twitter' ? 'X (Twitter)' : provider.charAt(0).toUpperCase() + provider.slice(1);
+    const envKey = provider === 'twitter' ? 'X_CLIENT_ID' : `${provider.toUpperCase()}_CLIENT_ID`;
+    return NextResponse.json(
+      {
+        success: false,
+        error: `${providerName} Client ID is missing in environment variables. Please add ${envKey} in Vercel/server settings.`,
+        isConfigured: false,
+      },
+      { status: 400 }
+    );
   }
 
   const host =
@@ -63,8 +76,14 @@ export async function GET(request: NextRequest) {
     request.headers.get('x-forwarded-proto') ||
     (host.includes('localhost') ? 'http' : 'https');
 
+  const siteUrl = (process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/+$/, '');
+  let baseUrl = `${protocol}://${host}`;
+  if (!host.includes('localhost') && siteUrl) {
+    baseUrl = siteUrl;
+  }
+
   const customRedirect = searchParams.get('redirect_uri');
-  const callbackUrl = customRedirect || `${protocol}://${host}/auth/callback`;
+  const callbackUrl = customRedirect || `${baseUrl}/auth/callback`;
 
   const params = new URLSearchParams({
     client_id: config.clientId,
@@ -163,7 +182,17 @@ export async function POST(request: NextRequest) {
     const { code, redirectUri } = body;
 
     if (!config || !code) {
-      return NextResponse.json({ error: 'Missing code or provider' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'Missing authorization code or provider' }, { status: 400 });
+    }
+
+    if (!config.clientId || !config.clientSecret) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Server OAuth configuration missing for ${prov}. Client ID or Secret is not configured.`,
+        },
+        { status: 500 }
+      );
     }
 
     let userName = '';

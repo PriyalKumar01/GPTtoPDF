@@ -18,7 +18,7 @@ export const APP_CONFIG = {
   taglineCaps: 'SAVE IN ONE CLICK',
   description:
     'Qwik Save — Save in One Click. Convert AI chats (ChatGPT, Claude, Gemini) to academic PDFs, download Instagram Reels, Facebook & YouTube videos in HD, merge & compress PDFs, and extract MP3 audio. 100% Free, zero watermark, no sign-up required.',
-  appUrl: process.env.NEXT_PUBLIC_APP_URL || 'https://qwiksave.vercel.app',
+  appUrl: process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://qwiksave.vercel.app',
   domain: 'qwiksave.vercel.app',
   rating: {
     score: '4.7',
