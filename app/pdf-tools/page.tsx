@@ -14,20 +14,16 @@ import {
   Images,
   ArrowRight,
   Sparkles,
-  Lock,
 } from 'lucide-react';
 
 export default function PdfToolsHubPage() {
   const router = useRouter();
   const {
-    isAuthenticated,
-    loading: authLoading,
     isAuthModalOpen,
     closeAuthModal,
     requireAuth,
     handleAuthSuccess,
   } = useAuth();
-  const isLocked = !authLoading && !isAuthenticated;
   const tools = [
     {
       title: 'Merge PDF',
@@ -116,8 +112,7 @@ export default function PdfToolsHubPage() {
                   </div>
 
                   <div className="flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-[#3B82F6] mt-4 pt-3 border-t border-slate-100 dark:border-[#263448] w-full">
-                    {isLocked && <Lock className="w-3 h-3 text-amber-500" />}
-                    <span>{isLocked ? 'Sign In to Use Tool' : 'Use Tool'}</span>
+                    <span>Use Tool</span>
                     <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
                   </div>
                 </button>

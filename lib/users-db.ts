@@ -21,7 +21,7 @@ const DB_DIR = path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DB_DIR, 'users.json');
 
 // Master owner email
-export const OWNER_EMAIL = 'priyalkumar01@gmail.com';
+export const OWNER_EMAIL = 'priyalkumar06@gmail.com';
 
 function getSupabaseConfig() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://trfpjmtmsmzljcssvxnn.supabase.co';

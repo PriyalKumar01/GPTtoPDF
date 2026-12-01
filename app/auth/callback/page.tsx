@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { saveAuthSession, clearAuthSession } from '@/lib/auth-session';
 
 function AuthCallbackContent() {
   const searchParams = useSearchParams();
@@ -57,16 +58,15 @@ function AuthCallbackContent() {
             provider: data.provider || provider,
           });
 
-          // Store verified user in browser localStorage
+          // Persist verified user for 30 days (localStorage + persistent cookie + cross-tab broadcast)
           if (typeof window !== 'undefined') {
-            localStorage.setItem('qs_user_id', data.user.id || '');
-            localStorage.setItem('qs_user_name', data.user.name);
-            localStorage.setItem('qs_user_email', data.user.email);
-            localStorage.setItem('qs_user_provider', data.provider || provider);
-            if (data.user.age) {
-              localStorage.setItem('qs_user_age', String(data.user.age));
-            }
-            window.dispatchEvent(new Event('qs_auth_changed'));
+            saveAuthSession({
+              id: data.user.id || '',
+              name: data.user.name,
+              email: data.user.email,
+              provider: data.provider || provider,
+              age: data.user.age ? Number(data.user.age) : undefined,
+            });
           }
 
           const deepLink =

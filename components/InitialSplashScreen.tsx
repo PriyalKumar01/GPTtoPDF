@@ -1,28 +1,49 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
+import { usePathname } from 'next/navigation';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AUTH_BROADCAST_CHANNEL, getAuthSession } from '@/lib/auth-session';
+
+const PUBLIC_UNAUTH_ROUTES = [
+  '/auth/callback',
+  '/terms',
+  '/privacy',
+  '/data-deletion',
+  '/about',
+  '/faq',
+];
 
 export function InitialSplashScreen() {
-  const [visible, setVisible] = useState(true);
-  const [fading, setFading] = useState(false);
+  const pathname = usePathname();
+  const [visible, setVisible] = useState(false);
   const [activeDot, setActiveDot] = useState(0);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
   // OAuth states for non-authenticated users
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
 
-  useEffect(() => {
+  const syncAuthGate = useCallback(() => {
     if (typeof window === 'undefined') return;
 
-    // If user just signed out, bypass splash once so they land cleanly on Explore Dashboard
-    if (sessionStorage.getItem('qs_skip_splash') === '1') {
-      sessionStorage.removeItem('qs_skip_splash');
-      setIsAuthenticated(false);
+    const isPublicRoute = PUBLIC_UNAUTH_ROUTES.some((route) =>
+      pathname?.startsWith(route)
+    );
+    if (isPublicRoute) {
       setVisible(false);
       return;
     }
+
+    const session = getAuthSession();
+    if (session?.email) {
+      setVisible(false);
+    } else {
+      setVisible(true);
+    }
+  }, [pathname]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
 
     // Handle OAuth error query parameter cleanly (e.g. cancelled Google/GitHub/X consent)
     const params = new URLSearchParams(window.location.search);
@@ -36,37 +57,36 @@ export function InitialSplashScreen() {
       window.history.replaceState({}, '', window.location.pathname);
     }
 
-    // Check if user is already authenticated
-    const storedEmail =
-      localStorage.getItem('qs_user_email') ||
-      localStorage.getItem('user_email') ||
-      '';
+    syncAuthGate();
 
-    if (storedEmail.trim()) {
-      setIsAuthenticated(true);
-      // Auto fade-out after 1.5s for logged-in users
-      const fadeTimer = setTimeout(() => {
-        setFading(true);
-      }, 1500);
+    const onSync = () => syncAuthGate();
+    window.addEventListener('qs_auth_changed', onSync);
+    window.addEventListener('storage', onSync);
+    window.addEventListener('focus', onSync);
 
-      const hideTimer = setTimeout(() => {
-        setVisible(false);
-      }, 1900);
-
-      return () => {
-        clearTimeout(fadeTimer);
-        clearTimeout(hideTimer);
-      };
-    } else {
-      setIsAuthenticated(false);
+    let channel: BroadcastChannel | null = null;
+    try {
+      if ('BroadcastChannel' in window) {
+        channel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+        channel.onmessage = () => syncAuthGate();
+      }
+    } catch {
+      // Ignore BroadcastChannel errors
     }
-  }, []);
 
-  const showLoader = isAuthenticated === true || loadingProvider !== null;
+    return () => {
+      window.removeEventListener('qs_auth_changed', onSync);
+      window.removeEventListener('storage', onSync);
+      window.removeEventListener('focus', onSync);
+      channel?.close();
+    };
+  }, [syncAuthGate]);
+
+  const showLoader = loadingProvider !== null;
 
   useEffect(() => {
     if (!showLoader) return;
-    // Dot cycling wave animation only while loading/redirecting or entering authenticated
+    // Dot cycling wave animation only while loading/redirecting after provider click
     const dotInterval = setInterval(() => {
       setActiveDot((prev) => (prev + 1) % 7);
     }, 160);
@@ -102,9 +122,7 @@ export function InitialSplashScreen() {
 
   return (
     <div
-      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white dark:bg-[#070B12] transition-opacity duration-300 ease-in-out p-4 overflow-y-auto ${
-        fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
-      }`}
+      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white dark:bg-[#070B12] transition-opacity duration-200 ease-in-out p-4 overflow-y-auto opacity-100"
       aria-label="Qwik Save Suite Authentication"
     >
       <div className="flex flex-col items-center w-full max-w-sm px-4 text-center my-auto animate-in fade-in zoom-in-95 duration-250">
@@ -117,7 +135,7 @@ export function InitialSplashScreen() {
           />
         </div>
 
-        {/* Traveling Wave Loader — ONLY shown when entering authenticated or after clicking a provider */}
+        {/* Traveling Wave Loader — ONLY shown after user clicks a Continue button */}
         {showLoader ? (
           <>
             <div className="flex items-center justify-center gap-2.5 my-2">
@@ -139,13 +157,13 @@ export function InitialSplashScreen() {
               })}
             </div>
             <p className="text-[11px] font-medium tracking-wider text-sky-600 dark:text-sky-400 mb-5 font-mono">
-              {loadingProvider
-                ? `Connecting to ${
-                    loadingProvider === 'twitter'
-                      ? 'X'
-                      : loadingProvider.charAt(0).toUpperCase() + loadingProvider.slice(1)
-                  }...`
-                : 'Save in One Click'}
+              Connecting to{' '}
+              {loadingProvider === 'twitter'
+                ? 'X'
+                : loadingProvider
+                ? loadingProvider.charAt(0).toUpperCase() + loadingProvider.slice(1)
+                : ''}
+              ...
             </p>
           </>
         ) : (
@@ -154,17 +172,16 @@ export function InitialSplashScreen() {
           </p>
         )}
 
-        {/* If user is not yet logged in: Show the clean 3 OAuth buttons & verified email entry */}
-        {isAuthenticated === false && (
-          <div className="w-full bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-[#1E293B] rounded-2xl p-5 shadow-xl text-left animate-in fade-in duration-300">
-            <div className="text-center mb-4">
-              <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 tracking-tight">
-                Sign In to Enter
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                100% verified access. Select your login method:
-              </p>
-            </div>
+        {/* Clean 3 OAuth Login Options Only */}
+        <div className="w-full bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-[#1E293B] rounded-2xl p-5 shadow-xl text-left animate-in fade-in duration-300">
+          <div className="text-center mb-4">
+            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 tracking-tight">
+              Sign In to Enter
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              100% verified access. Select your login method:
+            </p>
+          </div>
 
             {errorMessage && (
               <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2">
@@ -255,20 +272,8 @@ export function InitialSplashScreen() {
               <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
                 Disposable emails from 17,000+ domains are blocked dynamically.
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setFading(true);
-                  setTimeout(() => setVisible(false), 250);
-                }}
-                disabled={loadingProvider !== null}
-                className="mt-3 text-[11px] font-semibold text-slate-500 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400 transition-colors underline underline-offset-4 disabled:opacity-40"
-              >
-                Explore Dashboard Preview (Login required for tools)
-              </button>
             </div>
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );

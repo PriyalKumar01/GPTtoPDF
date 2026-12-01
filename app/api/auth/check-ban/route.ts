@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Exempt master owner
-  if (email === 'priyalkumar01@gmail.com') {
+  if (email === 'priyalkumar06@gmail.com') {
     return NextResponse.json(
       { isBanned: false, email },
       { headers: { 'Cache-Control': 'no-store, must-revalidate' } }

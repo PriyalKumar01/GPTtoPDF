@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import { Ban, ShieldAlert, FileWarning, LogOut } from 'lucide-react';
+import { clearAuthSession, getAuthSession } from '@/lib/auth-session';
 
 export function RealtimeBanGuard() {
   const pathname = usePathname();
@@ -14,16 +15,13 @@ export function RealtimeBanGuard() {
 
   const checkBanStatus = useCallback(async () => {
     try {
-      const storedEmail =
-        localStorage.getItem('qs_user_email') ||
-        localStorage.getItem('user_email') ||
-        sessionStorage.getItem('qs_user_email') ||
-        '';
+      const session = getAuthSession();
+      const storedEmail = session?.email || sessionStorage.getItem('qs_user_email') || '';
 
       if (!storedEmail.trim()) return;
 
       // Skip master owner from ban checks
-      if (storedEmail.toLowerCase().trim() === 'priyalkumar01@gmail.com') return;
+      if (storedEmail.toLowerCase().trim() === 'priyalkumar06@gmail.com') return;
 
       const res = await fetch(
         `/api/auth/check-ban?email=${encodeURIComponent(storedEmail.trim())}`,
@@ -33,18 +31,8 @@ export function RealtimeBanGuard() {
       const data = await res.json();
 
       if (data.isBanned) {
-        // Immediately wipe auth session & notify all hooks/components
-        localStorage.removeItem('qs_user_id');
-        localStorage.removeItem('qs_user_name');
-        localStorage.removeItem('qs_user_email');
-        localStorage.removeItem('qs_user_provider');
-        localStorage.removeItem('qs_user_age');
-        localStorage.removeItem('qs_reg_name');
-        localStorage.removeItem('qs_reg_age');
-        localStorage.removeItem('user_email');
-        localStorage.removeItem('user_name');
-        sessionStorage.clear();
-        window.dispatchEvent(new Event('qs_auth_changed'));
+        // Immediately wipe auth session (localStorage, 30-day cookie, and all open tabs)
+        clearAuthSession();
 
         setBannedData({
           isBanned: true,
@@ -86,9 +74,7 @@ export function RealtimeBanGuard() {
   }
 
   const handleDismiss = () => {
-    localStorage.clear();
-    sessionStorage.clear();
-    window.dispatchEvent(new Event('qs_auth_changed'));
+    clearAuthSession();
     window.location.replace('/terms');
   };
 

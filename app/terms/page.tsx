@@ -186,7 +186,7 @@ export default function TermsPage() {
             </p>
             <div className="pt-1 flex items-center gap-2 font-mono text-xs text-slate-800 dark:text-slate-200">
               <Mail className="w-4 h-4 text-sky-500" />
-              <span>Email: legal@qwiksave.vercel.app / priyalkumar01@gmail.com</span>
+              <span>Email: priyalkumar06@gmail.com</span>
             </div>
           </div>
 

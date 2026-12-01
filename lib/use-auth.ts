@@ -1,6 +1,11 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import {
+  AUTH_BROADCAST_CHANNEL,
+  clearAuthSession,
+  getAuthSession,
+} from '@/lib/auth-session';
 
 export interface UserSession {
   id: string;
@@ -18,15 +23,15 @@ export function useAuth() {
 
   const refreshUser = useCallback(() => {
     if (typeof window === 'undefined') return;
-    const email = localStorage.getItem('qs_user_email') || localStorage.getItem('user_email');
-    const name = localStorage.getItem('qs_user_name') || localStorage.getItem('user_name');
-    const provider = localStorage.getItem('qs_user_provider') || 'web';
-    const id = localStorage.getItem('qs_user_id') || '';
-    const ageStr = localStorage.getItem('qs_user_age');
-    const age = ageStr ? parseInt(ageStr, 10) : undefined;
-
-    if (email && name) {
-      setUser({ id, name, email, provider, age });
+    const session = getAuthSession();
+    if (session?.email) {
+      setUser({
+        id: session.id,
+        name: session.name,
+        email: session.email,
+        provider: session.provider,
+        age: session.age,
+      });
     } else {
       setUser(null);
     }
@@ -42,30 +47,30 @@ export function useAuth() {
 
     window.addEventListener('qs_auth_changed', handleAuthChange);
     window.addEventListener('storage', handleAuthChange);
+    window.addEventListener('focus', handleAuthChange);
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if ('BroadcastChannel' in window) {
+        channel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+        channel.onmessage = () => refreshUser();
+      }
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
 
     return () => {
       window.removeEventListener('qs_auth_changed', handleAuthChange);
       window.removeEventListener('storage', handleAuthChange);
+      window.removeEventListener('focus', handleAuthChange);
+      channel?.close();
     };
   }, [refreshUser]);
 
   const signOut = useCallback(() => {
     if (typeof window === 'undefined') return;
-    localStorage.removeItem('qs_user_id');
-    localStorage.removeItem('qs_user_name');
-    localStorage.removeItem('qs_user_email');
-    localStorage.removeItem('qs_user_provider');
-    localStorage.removeItem('qs_user_age');
-    localStorage.removeItem('qs_reg_name');
-    localStorage.removeItem('qs_reg_age');
-    localStorage.removeItem('user_email');
-    localStorage.removeItem('user_name');
-    sessionStorage.clear();
-    // Skip InitialSplashScreen once right after explicit sign-out so the user
-    // lands directly on the Explore Dashboard (with every feature locked).
-    sessionStorage.setItem('qs_skip_splash', '1');
+    clearAuthSession();
     setUser(null);
-    window.dispatchEvent(new Event('qs_auth_changed'));
     window.location.replace('/');
   }, []);
 
@@ -85,8 +90,8 @@ export function useAuth() {
 
   const requireAuth = useCallback(
     (action: () => void) => {
-      const email = typeof window !== 'undefined' ? (localStorage.getItem('qs_user_email') || localStorage.getItem('user_email')) : null;
-      if (email) {
+      const session = getAuthSession();
+      if (session?.email) {
         action();
       } else {
         openAuthModal(action);

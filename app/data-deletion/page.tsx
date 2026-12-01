@@ -134,7 +134,7 @@ export default function DataDeletionPage() {
                 <span>Email Subject: User Data Deletion Request</span>
               </div>
               <p className="text-xs text-slate-500">
-                Send to: <code className="text-sky-500 font-mono">support@qwiksave.vercel.app</code> or <code className="text-sky-500 font-mono">priyalkumar01@gmail.com</code>
+                Send to: <code className="text-sky-500 font-mono">priyalkumar06@gmail.com</code>
               </p>
               <p className="text-xs text-slate-500">
                 Include the email address associated with your Facebook or Google profile.

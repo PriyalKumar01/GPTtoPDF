@@ -18,22 +18,17 @@ import {
   Minimize2,
   Music,
   Zap,
-  Lock,
 } from 'lucide-react';
 import { InstagramIcon, FacebookIcon, YouTubeIcon } from '@/components/BrandIcons';
 
 export default function ToolsHubPage() {
   const router = useRouter();
   const {
-    isAuthenticated,
-    loading: authLoading,
     isAuthModalOpen,
-    openAuthModal,
     closeAuthModal,
     requireAuth,
     handleAuthSuccess,
   } = useAuth();
-  const isLocked = !authLoading && !isAuthenticated;
   const iconMap: Record<string, React.ElementType> = {
     FileText,
     Instagram: InstagramIcon,
@@ -85,22 +80,6 @@ export default function ToolsHubPage() {
             <p className="text-xs sm:text-sm text-slate-600 dark:text-[#94A3B8] max-w-2xl mx-auto leading-relaxed">
               High-speed social video downloaders (Instagram, Facebook, YouTube, TikTok), browser-native PDF utilities (Merge, Compress, Image to PDF), and AI chat note generators. 100% Free with verified sign-in access.
             </p>
-
-            {isLocked && (
-              <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-3 px-4 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-semibold">
-                <span className="inline-flex items-center gap-1.5">
-                  <Lock className="w-3.5 h-3.5" />
-                  All features are locked. Sign in to unlock every tool.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal()}
-                  className="px-3 py-1 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] dark:bg-sky-600 dark:hover:bg-sky-500 text-white text-[11px] font-bold transition-colors"
-                >
-                  Sign In Now
-                </button>
-              </div>
-            )}
           </div>
         </section>
 
@@ -183,10 +162,7 @@ export default function ToolsHubPage() {
                     onClick={() => requireAuth(() => router.push(tool.href))}
                     className="w-full py-2.5 px-4 rounded-[3px] bg-[#0F172A] hover:bg-[#1E293B] dark:bg-[#1E293B] dark:hover:bg-[#28384E] text-white text-xs font-semibold flex items-center justify-between transition-colors shadow-sm group-hover:shadow group-hover:bg-[#0c1322] dark:group-hover:bg-[#162234] cursor-pointer"
                   >
-                    <span className="inline-flex items-center gap-1.5">
-                      {isLocked && <Lock className="w-3.5 h-3.5 text-amber-400" />}
-                      <span>{isLocked ? 'SIGN IN TO OPEN' : 'OPEN TOOL'}</span>
-                    </span>
+                    <span>OPEN TOOL</span>
                     <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                   </button>
                 </div>

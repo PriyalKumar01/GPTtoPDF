@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { saveOrUpdateUser, isUserBanned, getUserByEmail, getSupabaseUserByEmail } from '@/lib/users-db';
+import {
+  saveOrUpdateUser,
+  isUserBanned,
+  getSupabaseUserByEmail,
+  syncUserToSupabase,
+} from '@/lib/users-db';
 import { validateUserEmail } from '@/lib/email-validator';
 
 export const runtime = 'nodejs';
@@ -161,6 +166,9 @@ export async function POST(request: NextRequest) {
         email,
         provider: emailCheck.isEducational ? 'college-id' : 'email',
       });
+
+      // Ensure Supabase finishes persisting user before returning response (prevents Vercel early termination)
+      await syncUserToSupabase(dbUser);
 
       return NextResponse.json({
         success: true,
@@ -352,13 +360,16 @@ export async function POST(request: NextRequest) {
     const parsedAge = body.age ? parseInt(body.age, 10) : undefined;
     const finalName = customName || userName;
 
-    // Securely persist verified user in database (data/users.json & server records)
+    // Securely persist verified user in database (data/users.json & Supabase users table)
     const dbUser = saveOrUpdateUser({
       name: finalName,
       age: parsedAge && parsedAge > 0 && parsedAge <= 100 ? parsedAge : undefined,
       email: userEmail,
       provider: prov,
     });
+
+    // Ensure Supabase finishes persisting before returning response on serverless Vercel
+    await syncUserToSupabase(dbUser);
 
     if (dbUser.isBanned) {
       return NextResponse.json(
