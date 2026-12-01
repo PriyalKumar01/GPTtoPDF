@@ -119,6 +119,40 @@ export default function InstagramDownloaderPage() {
     )}`;
   };
 
+  const getPreviewUrl = (mediaUrl: string, filename: string) => {
+    return `/api/proxy-download?url=${encodeURIComponent(mediaUrl)}&filename=${encodeURIComponent(
+      filename
+    )}&inline=1`;
+  };
+
+  const handleSafeDownload = async (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    mediaUrl: string,
+    filename: string
+  ) => {
+    e.preventDefault();
+    const proxyUrl = getProxyUrl(mediaUrl, filename);
+    try {
+      const checkRes = await fetch(proxyUrl, {
+        headers: { Range: 'bytes=0-1' },
+      });
+      const contentType = checkRes.headers.get('content-type') || '';
+      if (!checkRes.ok || contentType.includes('application/json')) {
+        const errJson = await checkRes.json().catch(() => null);
+        setError(errJson?.error || `Download failed (${checkRes.status}). Please click Download again to refresh the media link.`);
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = proxyUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to download media file. Please try again.');
+    }
+  };
+
   const faqs = [
     {
       q: 'Is this Instagram downloader free to use?',
@@ -290,7 +324,7 @@ export default function InstagramDownloaderPage() {
                 <div className="flex items-center gap-3">
                   {result.author.avatarUrl ? (
                     <img
-                      src={result.author.avatarUrl}
+                      src={getPreviewUrl(result.author.avatarUrl, `avatar_${result.author.username}.jpg`)}
                       alt={result.author.username}
                       className="w-9 h-9 rounded-[2px] object-cover border border-slate-200 dark:border-[#263448]"
                     />
@@ -389,15 +423,41 @@ export default function InstagramDownloaderPage() {
                       {result.mediaItems[0].type === 'video' ? (
                         <video
                           src={result.mediaItems[0].url}
-                          poster={result.thumbnailUrl}
+                          poster={
+                            result.thumbnailUrl
+                              ? getPreviewUrl(result.thumbnailUrl, `instagram_cover_${result.shortcode}.jpg`)
+                              : undefined
+                          }
                           controls
                           playsInline
+                          preload="metadata"
+                          onError={(e) => {
+                            const videoEl = e.currentTarget;
+                            if (!videoEl.dataset.proxied) {
+                              videoEl.dataset.proxied = '1';
+                              videoEl.src = getPreviewUrl(
+                                result.mediaItems[0].url,
+                                `instagram_${result.type}_${result.shortcode}.mp4`
+                              );
+                            }
+                          }}
                           className="w-full h-full object-contain"
                         />
                       ) : (
                         <img
                           src={result.mediaItems[0].url}
                           alt="Instagram Post"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const imgEl = e.currentTarget;
+                            if (!imgEl.dataset.proxied) {
+                              imgEl.dataset.proxied = '1';
+                              imgEl.src = getPreviewUrl(
+                                result.mediaItems[0].url,
+                                `instagram_${result.type}_${result.shortcode}.jpg`
+                              );
+                            }
+                          }}
                           className="w-full h-full object-contain"
                         />
                       )}
@@ -417,6 +477,15 @@ export default function InstagramDownloaderPage() {
                               result.mediaItems[0].type === 'video' ? 'mp4' : 'jpg'
                             }`
                           )}
+                          onClick={(e) =>
+                            handleSafeDownload(
+                              e,
+                              result.mediaItems[0].url,
+                              `instagram_${result.type}_${result.shortcode}.${
+                                result.mediaItems[0].type === 'video' ? 'mp4' : 'jpg'
+                              }`
+                            )
+                          }
                           download
                           className="w-full h-11 px-4 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-gradient-to-r from-[#E1306C] via-[#D82D7E] to-[#C13584] hover:opacity-95 shadow-md flex items-center justify-center gap-2 transition hover:scale-[1.01]"
                         >
@@ -433,6 +502,13 @@ export default function InstagramDownloaderPage() {
                               result.thumbnailUrl,
                               `instagram_cover_${result.shortcode}.jpg`
                             )}
+                            onClick={(e) =>
+                              handleSafeDownload(
+                                e,
+                                result.thumbnailUrl,
+                                `instagram_cover_${result.shortcode}.jpg`
+                              )
+                            }
                             download
                             className="w-full mt-2 h-9 px-3 rounded-[2px] text-xs font-medium text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] bg-white dark:bg-[#141D2B] border border-slate-200 dark:border-[#263448] flex items-center justify-center gap-1.5 transition"
                           >
@@ -462,14 +538,41 @@ export default function InstagramDownloaderPage() {
                             {item.type === 'video' ? (
                               <video
                                 src={item.url}
+                                poster={
+                                  item.thumbnailUrl
+                                    ? getPreviewUrl(item.thumbnailUrl, `instagram_${result.shortcode}_part${index + 1}_thumb.jpg`)
+                                    : undefined
+                                }
                                 controls
                                 playsInline
+                                preload="metadata"
+                                onError={(e) => {
+                                  const videoEl = e.currentTarget;
+                                  if (!videoEl.dataset.proxied) {
+                                    videoEl.dataset.proxied = '1';
+                                    videoEl.src = getPreviewUrl(
+                                      item.url,
+                                      `instagram_${result.shortcode}_part${index + 1}.mp4`
+                                    );
+                                  }
+                                }}
                                 className="w-full h-full object-cover"
                               />
                             ) : (
                               <img
                                 src={item.url}
                                 alt={`Item ${index + 1}`}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  const imgEl = e.currentTarget;
+                                  if (!imgEl.dataset.proxied) {
+                                    imgEl.dataset.proxied = '1';
+                                    imgEl.src = getPreviewUrl(
+                                      item.url,
+                                      `instagram_${result.shortcode}_part${index + 1}.jpg`
+                                    );
+                                  }
+                                }}
                                 className="w-full h-full object-cover"
                               />
                             )}
@@ -486,6 +589,15 @@ export default function InstagramDownloaderPage() {
                                   item.type === 'video' ? 'mp4' : 'jpg'
                                 }`
                               )}
+                              onClick={(e) =>
+                                handleSafeDownload(
+                                  e,
+                                  item.url,
+                                  `instagram_${result.shortcode}_part${index + 1}.${
+                                    item.type === 'video' ? 'mp4' : 'jpg'
+                                  }`
+                                )
+                              }
                               download
                               className="w-full h-9 px-3 rounded-[2px] text-xs font-semibold text-white bg-[#C13584] hover:bg-[#A82D72] flex items-center justify-center gap-1.5 transition"
                             >

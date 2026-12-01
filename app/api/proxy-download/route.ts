@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const mediaUrl = searchParams.get('url');
     const rawFilename = searchParams.get('filename') || 'download_media.mp4';
+    const isInline = searchParams.get('inline') === '1' || searchParams.get('preview') === '1';
 
     if (!mediaUrl) {
       return NextResponse.json({ error: 'Missing media "url" query parameter' }, { status: 400 });
@@ -86,6 +87,13 @@ export async function GET(request: NextRequest) {
 
     // Ensure proper media content type for media players
     let contentType = response.headers.get('content-type') || '';
+    if (contentType.includes('text/html') || contentType.includes('application/json')) {
+      return NextResponse.json(
+        { error: 'Upstream server returned an error page instead of media content.' },
+        { status: 502 }
+      );
+    }
+
     if (filename.endsWith('.mp4') || (!contentType || contentType === 'application/octet-stream')) {
       if (filename.endsWith('.mp4')) contentType = 'video/mp4';
       else if (filename.endsWith('.mp3')) contentType = 'audio/mpeg';
@@ -100,7 +108,7 @@ export async function GET(request: NextRequest) {
 
     const responseHeaders: Record<string, string> = {
       'Content-Type': contentType,
-      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Content-Disposition': `${isInline ? 'inline' : 'attachment'}; filename="${filename}"`,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'public, max-age=3600',
     };
