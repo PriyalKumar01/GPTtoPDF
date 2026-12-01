@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { extractWithYtDlp } from '@/lib/ytdlp-runner';
 import { extractFacebookMedia } from '@/lib/extract-facebook';
 import { extractInstagramMedia } from '@/lib/extract-instagram';
+import { extractYouTubeInnerTube, fetchYouTubePageMetadata } from '@/lib/extract-youtube';
 import { buildPreviewStreamUrl, isHttpUrl, sealMediaToken } from '@/lib/secure-link';
 
 const execFileAsync = promisify(execFile);
@@ -152,40 +153,22 @@ async function handleUniversalPost(request: NextRequest) {
         throw new Error('Invalid YouTube video link format');
       }
 
-      // Pre-fetch exact YouTube web metadata (exact duration, title, channel)
-      let ytDirectSeconds = 0;
-      let ytDirectTitle = '';
-      let ytDirectAuthor = '';
-      try {
-        const pageRes = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            'Accept-Language': 'en-US,en;q=0.9',
-          },
-          signal: AbortSignal.timeout(6000),
-        });
-        if (pageRes.ok) {
-          const html = await pageRes.text();
-          const mSec = html.match(/"lengthSeconds":"([0-9]+)"/);
-          if (mSec) ytDirectSeconds = parseInt(mSec[1], 10);
-          const mTitle = html.match(/<title>(.+?)<\/title>/);
-          if (mTitle) ytDirectTitle = mTitle[1].replace(/\s*-\s*YouTube$/, '').trim();
-          const mAuthor = html.match(/"author":"([^"]+)"/) || html.match(/"ownerChannelName":"([^"]+)"/);
-          if (mAuthor) ytDirectAuthor = mAuthor[1].trim();
-        }
-      } catch {}
+      // Pre-fetch YouTube web metadata + cookies + visitorData once
+      const ytMeta = await fetchYouTubePageMetadata(videoId);
+      const ytDirectSeconds = ytMeta.duration;
+      const ytDirectTitle = ytMeta.title;
+      const ytDirectAuthor = ytMeta.author;
 
       const formatSizeTier = (sec: number, mbPerSec: number): string => {
         const mb = sec * mbPerSec;
         return mb >= 1000 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
       };
 
-      // Engine 0: Primary High-Speed & Long Video Stream Resolver via yt-dlp (Supports Movies, Dramas, Lectures up to 50+ Hours)
+      // Engine 0: Primary High-Speed & Long Video Stream Resolver via yt-dlp (local/VPS with Python)
       try {
-        const ytdlp = await extractWithYtDlp(trimmedUrl, 35000);
+        const ytdlp = await extractWithYtDlp(trimmedUrl, 25000);
         if (ytdlp && (ytdlp.videoUrl || (ytdlp.formats && ytdlp.formats.length > 0))) {
-          const durSec = ytdlp.duration || 0;
+          const durSec = ytdlp.duration || ytDirectSeconds || 0;
           const h = Math.floor(durSec / 3600);
           const m = Math.floor((durSec % 3600) / 60);
           const s = Math.floor(durSec % 60);
@@ -232,7 +215,38 @@ async function handleUniversalPost(request: NextRequest) {
           });
         }
       } catch (ytdlpErr) {
-        console.warn('Primary yt-dlp YouTube extraction failed, trying fallbacks:', ytdlpErr);
+        console.warn('Primary yt-dlp YouTube extraction failed, trying InnerTube:', ytdlpErr);
+      }
+
+      // Engine 1: Pure Node.js YouTube InnerTube (ANDROID muxed + VISIONOS 1080p/720p/audio, works on Vercel!)
+      try {
+        const ytInner = await extractYouTubeInnerTube(videoId, ytMeta);
+        if (ytInner && ytInner.formats.length > 0) {
+          return NextResponse.json({
+            success: true,
+            data: {
+              id: videoId,
+              platform: 'youtube',
+              platformName: trimmedUrl.includes('/shorts/') ? 'YouTube Shorts' : 'YouTube',
+              title: ytInner.title,
+              author: { name: ytInner.author, username: '' },
+              thumbnailUrl: ytInner.thumbnailUrl,
+              downloadUrl: ytInner.downloadUrl,
+              directDownloadUrl: ytInner.downloadUrl,
+              audioUrl: ytInner.audioUrl,
+              duration: ytInner.duration,
+              durationText: ytInner.durationText,
+              youtubeId: videoId,
+              filesizeMb: ytInner.filesizeMb,
+              formats: ytInner.formats.map((f) => ({
+                ...f,
+                directUrl: f.url,
+              })),
+            },
+          });
+        }
+      } catch (innerErr) {
+        console.warn('InnerTube YouTube extractor failed, trying fallbacks:', innerErr);
       }
 
       // Engine 1: High-Fidelity Invidious Direct Video Engine
@@ -812,22 +826,79 @@ async function handleUniversalPost(request: NextRequest) {
           });
         }
       } catch {
-        // Fallback
+        // Fallback to pure Node.js resolvers
       }
 
-      return NextResponse.json({
-        success: true,
-        data: {
-          id: `x_${Date.now()}`,
-          platform: 'twitter',
-          platformName: 'X (Twitter)',
-          title: 'X / Twitter Video Post',
-          author: { name: 'X Creator', username: '' },
-          thumbnailUrl: '',
-          downloadUrl: trimmedUrl,
-          notice: 'Twitter/X media URL received and parsed.',
-        },
-      });
+      // FxTwitter public JSON API fallback (serverless-safe)
+      try {
+        const tweetMatch = trimmedUrl.match(/(?:twitter\.com|x\.com)\/([^/]+)\/status\/(\d+)/i);
+        if (tweetMatch) {
+          const fxRes = await fetch(`https://api.fxtwitter.com/${tweetMatch[1]}/status/${tweetMatch[2]}`, {
+            headers: { 'User-Agent': 'QwikSave/1.0' },
+            signal: AbortSignal.timeout(7000),
+          });
+          if (fxRes.ok) {
+            const fxJson: any = await fxRes.json();
+            const tweet = fxJson?.tweet;
+            const videos = tweet?.media?.videos || [];
+            const firstVid = videos[0];
+            if (firstVid?.url) {
+              return NextResponse.json({
+                success: true,
+                data: {
+                  id: tweetMatch[2],
+                  platform: 'twitter',
+                  platformName: 'X (Twitter)',
+                  title: tweet?.text?.slice(0, 100) || 'X (Twitter) Video',
+                  author: { name: tweet?.author?.name || 'X Creator', username: tweet?.author?.screen_name || '' },
+                  thumbnailUrl: firstVid.thumbnail_url || tweet?.media?.photos?.[0]?.url || '',
+                  downloadUrl: firstVid.url,
+                  duration: firstVid.duration ? Math.round(firstVid.duration) : undefined,
+                  formats: (firstVid.variants || [])
+                    .filter((v: any) => v.url && v.content_type === 'video/mp4')
+                    .sort((a: any, b: any) => (b.bitrate || 0) - (a.bitrate || 0))
+                    .map((v: any, idx: number) => ({
+                      formatId: `x_${idx}`,
+                      qualityLabel: v.bitrate ? `${Math.round(v.bitrate / 1000)}kbps` : 'HD',
+                      resolution: 'HD',
+                      url: v.url,
+                      hasVideo: true,
+                      hasAudio: true,
+                    })),
+                },
+              });
+            }
+          }
+        }
+      } catch {
+        // continue to snapsave fallback
+      }
+
+      // SnapSave Twitter fallback
+      try {
+        const { snapsave } = await import('snapsave-media-downloader');
+        const normalizedX = trimmedUrl.replace('x.com/', 'twitter.com/');
+        const snapData: any = await snapsave(normalizedX);
+        const firstMedia = snapData?.data?.media?.find((m: any) => isHttpUrl(m?.url));
+        if (snapData?.success && firstMedia) {
+          return NextResponse.json({
+            success: true,
+            data: {
+              id: `x_${Date.now()}`,
+              platform: 'twitter',
+              platformName: 'X (Twitter)',
+              title: snapData.data.description || 'X / Twitter Video Post',
+              author: { name: 'X Creator', username: '' },
+              thumbnailUrl: isHttpUrl(snapData.data.preview) ? snapData.data.preview : '',
+              downloadUrl: firstMedia.url,
+            },
+          });
+        }
+      } catch {
+        // fall through
+      }
+
+      throw new Error('Could not extract video from this X (Twitter) post. Ensure the post is public and contains a video.');
     }
 
     // 4. Pinterest Detection & Extraction
@@ -850,21 +921,48 @@ async function handleUniversalPost(request: NextRequest) {
           });
         }
       } catch {
-        // Fallback
+        // Fallback to direct HTML scraping
       }
 
-      return NextResponse.json({
-        success: true,
-        data: {
-          id: `pin_${Date.now()}`,
-          platform: 'pinterest',
-          platformName: 'Pinterest',
-          title: 'Pinterest Video / Pin',
-          author: { name: 'Pinterest Creator', username: '' },
-          thumbnailUrl: '',
-          downloadUrl: trimmedUrl,
-        },
-      });
+      try {
+        const pinRes = await fetch(trimmedUrl, {
+          redirect: 'follow',
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (pinRes.ok) {
+          const pinHtml = await pinRes.text();
+          const mp4Match =
+            pinHtml.match(/"url":"(https:\/\/v1?\.pinimg\.com\/videos\/mc\/720p\/[^"]+\.mp4)"/) ||
+            pinHtml.match(/"url":"(https:\/\/v1?\.pinimg\.com\/videos\/[^"]+\.mp4)"/) ||
+            pinHtml.match(/https:\/\/v1?\.pinimg\.com\/videos\/[^"'\s<>]+\.mp4/);
+          const videoUrl = mp4Match?.[1] || mp4Match?.[0];
+          const thumbMatch = pinHtml.match(/<meta property="og:image" content="([^"]+)"/i);
+          const titleMatch = pinHtml.match(/<meta property="og:title" content="([^"]+)"/i);
+
+          if (videoUrl && isHttpUrl(videoUrl)) {
+            return NextResponse.json({
+              success: true,
+              data: {
+                id: `pin_${Date.now()}`,
+                platform: 'pinterest',
+                platformName: 'Pinterest',
+                title: titleMatch?.[1] || 'Pinterest Video Pin',
+                author: { name: 'Pinterest Creator', username: '' },
+                thumbnailUrl: thumbMatch?.[1] || '',
+                downloadUrl: videoUrl,
+              },
+            });
+          }
+        }
+      } catch {
+        // fall through
+      }
+
+      throw new Error('Could not extract video from this Pinterest pin. Ensure the pin contains a public video.');
     }
 
     // 5. Facebook Detection & Extraction
@@ -875,6 +973,8 @@ async function handleUniversalPost(request: NextRequest) {
     ) {
       try {
         const fbResult = await extractFacebookMedia(trimmedUrl);
+        const directFormats = fbResult.formats.filter((f) => !f.needsRender);
+        const usableFormats = directFormats.length > 0 ? directFormats : fbResult.formats;
         return NextResponse.json({
           success: true,
           data: {
@@ -887,7 +987,7 @@ async function handleUniversalPost(request: NextRequest) {
             downloadUrl: fbResult.downloadUrl,
             duration: fbResult.duration,
             durationText: fbResult.duration || '▶ HD Reel',
-            formats: fbResult.formats.map((f) => ({
+            formats: usableFormats.map((f) => ({
               formatId: f.quality,
               qualityLabel: f.label,
               resolution: f.resolution,

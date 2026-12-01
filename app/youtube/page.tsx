@@ -293,9 +293,15 @@ export default function UniversalDownloaderPage() {
                     <h4 className="text-xs font-semibold text-slate-500 dark:text-[#94A3B8] uppercase tracking-wider">
                       Available Downloads
                     </h4>
-                    {result.duration && (
+                    {(result.durationText || result.duration) && (
                       <span className="text-[11px] font-medium text-slate-500 dark:text-[#94A3B8]">
-                        Duration: {Math.floor(result.duration / 60)}:{String(result.duration % 60).padStart(2, '0')}
+                        Duration:{' '}
+                        {result.durationText ||
+                          (typeof result.duration === 'number'
+                            ? result.duration >= 3600
+                              ? `${Math.floor(result.duration / 3600)}:${String(Math.floor((result.duration % 3600) / 60)).padStart(2, '0')}:${String(result.duration % 60).padStart(2, '0')}`
+                              : `${Math.floor(result.duration / 60)}:${String(result.duration % 60).padStart(2, '0')}`
+                            : result.duration)}
                       </span>
                     )}
                   </div>
