@@ -4,7 +4,11 @@ import { promisify } from 'node:util';
 import { extractWithYtDlp } from '@/lib/ytdlp-runner';
 import { extractFacebookMedia } from '@/lib/extract-facebook';
 import { extractInstagramMedia } from '@/lib/extract-instagram';
-import { extractYouTubeInnerTube, fetchYouTubePageMetadata } from '@/lib/extract-youtube';
+import {
+  extractYouTubeInnerTube,
+  extractYouTubeViaClipto,
+  fetchYouTubePageMetadata,
+} from '@/lib/extract-youtube';
 import { buildPreviewStreamUrl, isHttpUrl, sealMediaToken } from '@/lib/secure-link';
 
 const execFileAsync = promisify(execFile);
@@ -249,341 +253,35 @@ async function handleUniversalPost(request: NextRequest) {
         console.warn('InnerTube YouTube extractor failed, trying fallbacks:', innerErr);
       }
 
-      // Engine 1: High-Fidelity Invidious Direct Video Engine
+      // Engine 2: Serverless-resilient Clipto resolver (works when datacenter IPs hit YouTube bot check)
       try {
-        const invRes = await fetch(
-          `https://yt.chocolatemoo53.com/api/v1/videos/${videoId}`,
-          {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-              Accept: 'application/json',
-            },
-            signal: AbortSignal.timeout(12000),
-          }
-        );
-
-        if (invRes.ok) {
-          const invData = await invRes.json();
-          const title = ytDirectTitle || invData.title || 'YouTube Video';
-          const author = ytDirectAuthor || invData.author || 'YouTube Channel';
-          const durSec = invData.lengthSeconds || ytDirectSeconds || 60;
-          const h = Math.floor(durSec / 3600);
-          const m = Math.floor((durSec % 3600) / 60);
-          const s = Math.floor(durSec % 60);
-          const durStr = h > 0
-            ? `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-            : `${m}:${s.toString().padStart(2, '0')}`;
-
-          const thumb = invData.videoThumbnails?.slice(-1)[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-          const adaptive = invData.adaptiveFormats || [];
-          const formats: any[] = [];
-          const seenLabels = new Set<string>();
-
-          // Priority resolutions: 1080p, 720p, 480p, 360p
-          const resTiers = [
-            { match: ['1080', '1920'], label: '1080p Full HD MP4', res: '1080p Full HD', factor: 0.26 },
-            { match: ['720', '1280'], label: '720p HD MP4', res: '720p HD', factor: 0.15 },
-            { match: ['480', '854'], label: '480p SD MP4', res: '480p SD', factor: 0.08 },
-            { match: ['360', '640'], label: '360p SD MP4', res: '360p SD', factor: 0.05 },
-          ];
-
-          for (const tier of resTiers) {
-            const found = adaptive.find((a: any) =>
-              a.container === 'mp4' &&
-              tier.match.some((m) => (a.resolution || '').includes(m)) &&
-              a.url
-            ) || adaptive.find((a: any) =>
-              tier.match.some((m) => (a.resolution || '').includes(m)) &&
-              a.url
-            );
-
-            if (found && !seenLabels.has(tier.label)) {
-              seenLabels.add(tier.label);
-              const clen = found.clen ? parseInt(found.clen, 10) : 0;
-              const sizeMb = clen > 0
-                ? (clen >= 1024 * 1024 * 1000 ? `${(clen / (1024 * 1024 * 1024)).toFixed(2)} GB` : `${(clen / (1024 * 1024)).toFixed(1)} MB`)
-                : durSec > 0
-                ? formatSizeTier(durSec, tier.factor)
-                : 'HD Stream';
-
-              const safeUrl = `/api/proxy-download?url=${encodeURIComponent(found.url)}&filename=QwikSave_YouTube_${videoId}_${tier.res.replace(/\s+/g, '_')}.mp4`;
-
-              formats.push({
-                formatId: `yt_${tier.res.toLowerCase().replace(/\s+/g, '_')}`,
-                qualityLabel: `${tier.label} (${sizeMb})`,
-                resolution: tier.res,
-                filesizeMb: sizeMb,
-                url: safeUrl,
-                directUrl: found.url,
-                hasVideo: true,
-                hasAudio: true,
-              });
-            }
-          }
-
-          if (formats.length > 0) {
-            return NextResponse.json({
-              success: true,
-              data: {
-                id: videoId,
-                platform: 'youtube',
-                platformName: trimmedUrl.includes('/shorts/') ? 'YouTube Shorts' : 'YouTube',
-                title,
-                author: { name: author, username: '' },
-                thumbnailUrl: thumb,
-                downloadUrl: formats[0].url,
-                directDownloadUrl: formats[0].directUrl,
-                duration: durSec,
-                durationText: durStr,
-                youtubeId: videoId,
-                filesizeMb: formats[0].filesizeMb,
-                formats,
-              },
-            });
-          }
-        }
-      } catch (invErr) {
-        console.warn('Invidious engine failed, trying fallbacks:', invErr);
-      }
-
-      // Engine 1: Direct High-Speed YouTube Stream Resolver (via backend1 / vidsnap proxy - Supports Long Dramas, Movies & Shorts)
-      try {
-        const directRes = await fetch(
-          `https://backend1.tioo.eu.org/youtube?url=https://www.youtube.com/watch?v=${videoId}`,
-          {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-              Accept: 'application/json',
-            },
-            signal: AbortSignal.timeout(18000),
-          }
-        );
-
-        if (directRes.ok) {
-          const ytRes = await directRes.json();
-          if (ytRes && ytRes.status && (ytRes.mp4 || ytRes.mp3)) {
-            const vUrl = ytRes.mp4 || ytRes.mp3;
-            let durSec = ytDirectSeconds;
-            if (durSec === 0) {
-              const durMatch = vUrl.match(/[?&]dur(?:%3D|=)([0-9.]+)/);
-              if (durMatch) {
-                durSec = Math.round(parseFloat(durMatch[1]));
-              }
-            }
-            if (durSec === 0) {
-              try {
-                const { stdout: pOut } = await execFileAsync('python', ['-m', 'yt_dlp', '--print', '%(duration)s', `https://www.youtube.com/watch?v=${videoId}`], { timeout: 8000 });
-                const parsed = parseInt(pOut.trim(), 10);
-                if (!isNaN(parsed) && parsed > 0) durSec = parsed;
-              } catch {}
-            }
-            if (durSec === 0) durSec = 60; // fallback to 1 min rather than arbitrary 3 min
-
-            const h = Math.floor(durSec / 3600);
-            const m = Math.floor((durSec % 3600) / 60);
-            const s = Math.floor(durSec % 60);
-            const durStr =
-              h > 0
-                ? `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-                : `${m}:${s.toString().padStart(2, '0')}`;
-
-            // Calculate realistic, distinct sizes for each quality tier based on duration
-            const formatSizeTier = (sec: number, mbPerSec: number): string => {
-              const mb = sec * mbPerSec;
-              return mb >= 1000 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
-            };
-
-            const size1080 = durSec > 0 ? formatSizeTier(durSec, 0.26) : 'Full HD';
-            const size720 = durSec > 0 ? formatSizeTier(durSec, 0.15) : 'HD Stream';
-            const size480 = durSec > 0 ? formatSizeTier(durSec, 0.08) : 'SD Stream';
-
-            return NextResponse.json({
-              success: true,
-              data: {
-                id: videoId,
-                platform: 'youtube',
-                platformName: trimmedUrl.includes('/shorts/') ? 'YouTube Shorts' : 'YouTube',
-                title: ytDirectTitle || ytRes.title || 'YouTube Video',
-                author: {
-                  name: ytDirectAuthor || ytRes.author || 'YouTube Creator',
-                  username: '',
-                },
-                thumbnailUrl: ytRes.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-                downloadUrl: vUrl,
-                directDownloadUrl: vUrl,
-                audioUrl: ytRes.mp3 || undefined,
-                duration: durSec,
-                durationText: durStr,
-                youtubeId: videoId,
-                filesizeMb: size720,
-                formats: [
-                  {
-                    formatId: 'yt_1080',
-                    qualityLabel: `1080p Full HD MP4 (${size1080})`,
-                    resolution: '1080p Full HD',
-                    filesizeMb: size1080,
-                    url: vUrl,
-                    directUrl: vUrl,
-                    hasVideo: true,
-                    hasAudio: true,
-                  },
-                  {
-                    formatId: 'yt_720',
-                    qualityLabel: `720p HD MP4 (${size720})`,
-                    resolution: '720p HD',
-                    filesizeMb: size720,
-                    url: vUrl,
-                    directUrl: vUrl,
-                    hasVideo: true,
-                    hasAudio: true,
-                  },
-                  {
-                    formatId: 'yt_480',
-                    qualityLabel: `480p SD MP4 (${size480})`,
-                    resolution: '480p SD',
-                    filesizeMb: size480,
-                    url: vUrl,
-                    directUrl: vUrl,
-                    hasVideo: true,
-                    hasAudio: true,
-                  },
-                ],
-              },
-            });
-          }
-        }
-      } catch (directErr) {
-        console.warn('Direct backend1 YouTube API failed, trying fallbacks:', directErr);
-      }
-
-      // Engine 2: Fast Direct YouTube Stream Resolver via btch-downloader
-      try {
-        const btch = await import('btch-downloader');
-        const ytFn = (btch as any).default?.youtube || (btch as any).youtube;
-        if (typeof ytFn === 'function') {
-          const ytRes = await ytFn(`https://www.youtube.com/watch?v=${videoId}`);
-          if (ytRes && ytRes.status && (ytRes.mp4 || ytRes.mp3)) {
-            const vUrl = ytRes.mp4 || ytRes.mp3;
-            // Parse duration from URL or pre-fetched web metadata
-            let durSec = ytDirectSeconds;
-            if (durSec === 0) {
-              const durMatch = vUrl.match(/[?&]dur(?:%3D|=)([0-9.]+)/);
-              if (durMatch) {
-                durSec = Math.round(parseFloat(durMatch[1]));
-              }
-            }
-            if (durSec === 0) durSec = 60;
-            const h = Math.floor(durSec / 3600);
-            const m = Math.floor((durSec % 3600) / 60);
-            const s = Math.floor(durSec % 60);
-            const durStr = h > 0
-              ? `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-              : `${m}:${s.toString().padStart(2, '0')}`;
-
-            // Extract clen (content length bytes) if present in URL
-            let sizeMb = formatSizeTier(durSec, 0.15);
-            const clenMatch = vUrl.match(/[?&]clen(?:%3D|=)(\d+)/);
-            if (clenMatch) {
-              const clenBytes = parseInt(clenMatch[1], 10);
-              if (clenBytes > 0) {
-                sizeMb = clenBytes >= 1024 * 1024 * 1000
-                  ? `${(clenBytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-                  : `${(clenBytes / (1024 * 1024)).toFixed(1)} MB`;
-              }
-            }
-
-            return NextResponse.json({
-              success: true,
-              data: {
-                id: videoId,
-                platform: 'youtube',
-                platformName: trimmedUrl.includes('/shorts/') ? 'YouTube Shorts' : 'YouTube',
-                title: ytDirectTitle || ytRes.title || 'YouTube Video',
-                author: {
-                  name: ytDirectAuthor || ytRes.author || 'YouTube Creator',
-                  username: '',
-                },
-                thumbnailUrl: ytRes.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-                downloadUrl: vUrl,
-                directDownloadUrl: vUrl,
-                audioUrl: ytRes.mp3 || undefined,
-                duration: durSec,
-                durationText: durStr,
-                youtubeId: videoId,
-                filesizeMb: sizeMb,
-                formats: [
-                  {
-                    formatId: 'yt_hd_720',
-                    qualityLabel: `720p HD MP4 (${sizeMb})`,
-                    resolution: '720p HD',
-                    filesizeMb: sizeMb,
-                    url: vUrl,
-                    directUrl: vUrl,
-                    hasVideo: true,
-                    hasAudio: true,
-                  }
-                ],
-              },
-            });
-          }
-        }
-      } catch (btchErr) {
-        console.warn('Primary btch YouTube API failed, trying fallbacks:', btchErr);
-      }
-
-      // Engine 2: Primary High-Speed & Long Video Stream Resolver via yt-dlp (Supports Movies, Dramas, Lectures)
-      try {
-        const ytdlp = await extractWithYtDlp(trimmedUrl, 10000);
-        if (ytdlp && (ytdlp.videoUrl || (ytdlp.formats && ytdlp.formats.length > 0))) {
-          const durSec = ytdlp.duration || 0;
-          const h = Math.floor(durSec / 3600);
-          const m = Math.floor((durSec % 3600) / 60);
-          const s = Math.floor(durSec % 60);
-          const durStr = h > 0
-            ? `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-            : `${m}:${s.toString().padStart(2, '0')}`;
-
-          // Format stream URLs - wrap direct googlevideo URLs with proxy-download to avoid IP-binding 403
-          const safeFormats = (ytdlp.formats || []).map((f, idx) => {
-            const rawUrl = f.url;
-            const safeUrl = rawUrl.includes('googlevideo.com')
-              ? `/api/proxy-download?url=${encodeURIComponent(rawUrl)}&filename=QwikSave_YouTube_${videoId}_${idx + 1}.mp4`
-              : rawUrl;
-            return {
-              ...f,
-              url: safeUrl,
-            };
-          });
-
-          const primaryUrl = safeFormats.length > 0 ? safeFormats[0].url : ytdlp.videoUrl;
-          const safePrimaryUrl = primaryUrl.includes('googlevideo.com')
-            ? `/api/proxy-download?url=${encodeURIComponent(primaryUrl)}&filename=QwikSave_YouTube_${videoId}.mp4`
-            : primaryUrl;
-
+        const ytClipto = await extractYouTubeViaClipto(videoId, ytMeta);
+        if (ytClipto && (ytClipto.formats.length > 0 || ytClipto.audioUrl)) {
           return NextResponse.json({
             success: true,
             data: {
               id: videoId,
               platform: 'youtube',
               platformName: trimmedUrl.includes('/shorts/') ? 'YouTube Shorts' : 'YouTube',
-              title: ytdlp.title,
-              author: {
-                name: ytdlp.uploader || ytdlp.channel || 'YouTube Channel',
-                username: ytdlp.channel || '',
-              },
-              thumbnailUrl: ytdlp.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-              downloadUrl: safePrimaryUrl,
-              audioUrl: ytdlp.audioUrl ? (ytdlp.audioUrl.includes('googlevideo.com') ? `/api/proxy-download?url=${encodeURIComponent(ytdlp.audioUrl)}&filename=QwikSave_YouTube_${videoId}.mp3` : ytdlp.audioUrl) : undefined,
-              duration: durSec,
-              durationText: durStr,
+              title: ytClipto.title,
+              author: { name: ytClipto.author, username: '' },
+              thumbnailUrl: ytClipto.thumbnailUrl,
+              downloadUrl: ytClipto.downloadUrl,
+              directDownloadUrl: ytClipto.downloadUrl,
+              audioUrl: ytClipto.audioUrl,
+              duration: ytClipto.duration,
+              durationText: ytClipto.durationText,
               youtubeId: videoId,
-              filesizeMb: ytdlp.filesizeMb,
-              formats: safeFormats,
+              filesizeMb: ytClipto.filesizeMb,
+              formats: ytClipto.formats.map((f) => ({
+                ...f,
+                directUrl: f.url,
+              })),
             },
           });
         }
-      } catch (ytdlpErr) {
-        console.warn('Primary yt-dlp resolver failed, trying fallbacks:', ytdlpErr);
+      } catch (cliptoErr) {
+        console.warn('Clipto YouTube fallback failed:', cliptoErr);
       }
 
       // Engine 2: Direct Mobile Web Player Scraper (Zero bot block, Full Audio & Video for long dramas/movies/lectures)
@@ -673,118 +371,8 @@ async function handleUniversalPost(request: NextRequest) {
 
 
 
-      // Engine 2: High-speed Piped Direct Stream Resolver (No bot block, direct CDN MP4)
-      try {
-        const pipedEndpoints = [
-          `https://api.piped.private.coffee/streams/${videoId}`,
-          `https://pipedapi.kavin.rocks/streams/${videoId}`
-        ];
-
-        for (const ep of pipedEndpoints) {
-          try {
-            const pipedRes = await fetch(ep, {
-              headers: { 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0' },
-              signal: AbortSignal.timeout(7000),
-            });
-            if (pipedRes.ok) {
-              const pipedData = await pipedRes.json();
-              const videoStreams = pipedData.videoStreams || [];
-              const mp4Streams = videoStreams.filter(
-                (s: any) => s.mimeType?.includes('mp4') || s.format?.includes('MP4')
-              );
-              const streamList = mp4Streams.length > 0 ? mp4Streams : videoStreams;
-              const bestStream = streamList[0];
-
-              if (bestStream && bestStream.url) {
-                // If stream is googlevideo, wrap with proxy-download to prevent client IP 403
-                const rawUrl = bestStream.url;
-                const safeDownloadUrl = rawUrl.includes('googlevideo.com')
-                  ? `/api/proxy-download?url=${encodeURIComponent(rawUrl)}&filename=QwikSave_YouTube_${videoId}.mp4`
-                  : rawUrl;
-
-                const formats = streamList.map((s: any, idx: number) => {
-                  const sUrl = s.url?.includes('googlevideo.com')
-                    ? `/api/proxy-download?url=${encodeURIComponent(s.url)}&filename=QwikSave_YouTube_${videoId}_${idx}.mp4`
-                    : s.url;
-                  return {
-                    formatId: `yt_${s.quality || idx}`,
-                    qualityLabel: `${s.quality || 'HD'} (${s.format || 'MP4'})`,
-                    resolution: s.quality || '720p',
-                    filesizeMb: s.contentLength
-                      ? (s.contentLength / (1024 * 1024)).toFixed(2) + ' MB'
-                      : undefined,
-                    url: sUrl,
-                    hasVideo: true,
-                    hasAudio: !s.videoOnly,
-                  };
-                });
-
-                const audioStream = pipedData.audioStreams?.find((a: any) =>
-                  a.mimeType?.includes('audio')
-                )?.url;
-
-                return NextResponse.json({
-                  success: true,
-                  data: {
-                    id: videoId,
-                    platform: 'youtube',
-                    platformName: trimmedUrl.includes('/shorts/') ? 'YouTube Shorts' : 'YouTube',
-                    title: pipedData.title || 'YouTube Video',
-                    author: {
-                      name: pipedData.uploader || 'YouTube Creator',
-                      username: pipedData.uploaderUrl || '',
-                    },
-                    thumbnailUrl:
-                      pipedData.thumbnailUrl ||
-                      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-                    downloadUrl: safeDownloadUrl,
-                    audioUrl: audioStream,
-                    duration: pipedData.duration,
-                    youtubeId: videoId,
-                    formats,
-                  },
-                });
-              }
-            }
-          } catch {
-            // try next endpoint
-          }
-        }
-      } catch (pipedErr) {
-        console.warn('Piped API failed:', pipedErr);
-      }
-
-      // Engine 2: yt-dlp
-      try {
-        const ytdlp = await extractWithYtDlp(trimmedUrl, 30000);
-        if (ytdlp && ytdlp.videoUrl) {
-          return NextResponse.json({
-            success: true,
-            data: {
-              id: videoId,
-              platform: 'youtube',
-              platformName: trimmedUrl.includes('/shorts/') ? 'YouTube Shorts' : 'YouTube',
-              title: ytdlp.title,
-              author: {
-                name: ytdlp.uploader || ytdlp.channel || 'YouTube Channel',
-                username: ytdlp.channel || '',
-              },
-              thumbnailUrl: ytdlp.thumbnailUrl || `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
-              downloadUrl: ytdlp.videoUrl,
-              audioUrl: ytdlp.audioUrl,
-              duration: ytdlp.duration,
-              youtubeId: videoId,
-              filesizeMb: ytdlp.filesizeMb,
-              formats: ytdlp.formats || [],
-            },
-          });
-        }
-      } catch {
-        // Fallback to oEmbed metadata
-      }
-
       // Fallback: Fetch official YouTube oEmbed metadata if available
-      let title = 'YouTube Video';
+      let title = ytDirectTitle || 'YouTube Video';
       let authorName = 'YouTube Channel';
       try {
         const oembedRes = await fetch(

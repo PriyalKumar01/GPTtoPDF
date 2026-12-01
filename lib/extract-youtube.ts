@@ -284,3 +284,140 @@ export async function extractYouTubeInnerTube(
     formats,
   };
 }
+
+function getClenFromUrl(urlStr: string): string | undefined {
+  try {
+    return new URL(urlStr).searchParams.get('clen') || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Serverless-resilient YouTube resolver via Clipto (works even when datacenter IPs hit YouTube bot check).
+ */
+export async function extractYouTubeViaClipto(
+  videoId: string,
+  preFetchedMeta?: Awaited<ReturnType<typeof fetchYouTubePageMetadata>>
+): Promise<YouTubeExtractionResult | null> {
+  try {
+    const res = await fetch('https://www.clipto.com/api/youtube', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'application/json',
+        Origin: 'https://www.clipto.com',
+        Referer: 'https://www.clipto.com/media-downloader/youtube-downloader',
+      },
+      body: JSON.stringify({ url: `https://www.youtube.com/watch?v=${videoId}` }),
+      signal: AbortSignal.timeout(9000),
+    });
+
+    if (!res.ok) return null;
+    const data: any = await res.json().catch(() => null);
+    if (!data?.success || !Array.isArray(data.medias) || data.medias.length === 0) {
+      return null;
+    }
+
+    const durSec =
+      (typeof data.duration === 'number' && data.duration > 0 ? data.duration : 0) ||
+      preFetchedMeta?.duration ||
+      0;
+    const durStr = formatDuration(durSec);
+    const title = preFetchedMeta?.title || data.title || 'YouTube Video';
+    const author = preFetchedMeta?.author || data.author || 'YouTube Creator';
+    const thumbnailUrl = data.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+    const formats: YouTubeExtractedFormat[] = [];
+    const seenKeys = new Set<string>();
+
+    // 1. Progressive muxed MP4 streams (e.g., quality === '360p' or '720p' without codec tag, or itag=18/22)
+    const muxedCandidates = data.medias.filter(
+      (m: any) =>
+        m?.type === 'video' &&
+        m?.extension === 'mp4' &&
+        m?.url &&
+        (/^\d+p$/.test((m.quality || '').trim()) || m.url.includes('itag=18') || m.url.includes('itag=22'))
+    );
+
+    for (const m of muxedCandidates) {
+      const resLabel = (m.quality || '360p').trim();
+      const key = `mux_${resLabel}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      const clen = getClenFromUrl(m.url);
+      formats.push({
+        formatId: `yt_mux_${resLabel}`,
+        qualityLabel: `${resLabel} (With Audio)`,
+        resolution: resLabel,
+        filesizeMb: formatContentLength(clen, durSec, 0.08),
+        url: m.url,
+        ext: 'mp4',
+        hasVideo: true,
+        hasAudio: true,
+      });
+    }
+
+    // 2. Adaptive MP4 streams (1080p, 720p, 480p), preferring avc1 H.264
+    const adaptiveMp4 = data.medias.filter(
+      (m: any) =>
+        m?.type === 'video' &&
+        m?.extension === 'mp4' &&
+        m?.url &&
+        !/^\d+p$/.test((m.quality || '').trim())
+    );
+
+    for (const targetH of [1080, 720, 480]) {
+      const matching = adaptiveMp4.filter((m: any) => (m.quality || '').includes(`${targetH}p`));
+      if (matching.length === 0) continue;
+      const found =
+        matching.find((m: any) => (m.quality || '').includes('avc1')) || matching[0];
+      const key = `adp_${targetH}p`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      const clen = getClenFromUrl(found.url);
+      const tierLabel =
+        targetH === 1080 ? '1080p Full HD (Video)' : targetH === 720 ? '720p HD (Video)' : '480p SD (Video)';
+      const factor = targetH === 1080 ? 0.25 : targetH === 720 ? 0.14 : 0.08;
+
+      formats.push({
+        formatId: `yt_adp_${targetH}`,
+        qualityLabel: tierLabel,
+        resolution: `${targetH}p`,
+        filesizeMb: formatContentLength(clen, durSec, factor),
+        url: found.url,
+        ext: 'mp4',
+        hasVideo: true,
+        hasAudio: false,
+      });
+    }
+
+    // 3. Best Audio stream (prefer m4a for widest compatibility)
+    const audioList = data.medias.filter((m: any) => m?.type === 'audio' && m?.url);
+    const bestAudio =
+      audioList.find((m: any) => m.extension === 'm4a') || audioList[0];
+
+    if (formats.length === 0 && !bestAudio?.url) {
+      return null;
+    }
+
+    return {
+      id: videoId,
+      title,
+      author,
+      thumbnailUrl,
+      duration: durSec,
+      durationText: durStr,
+      filesizeMb: formats[0]?.filesizeMb,
+      downloadUrl: formats[0]?.url || bestAudio.url,
+      audioUrl: bestAudio?.url,
+      formats,
+    };
+  } catch {
+    return null;
+  }
+}
