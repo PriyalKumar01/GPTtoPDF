@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
+import { ToolAuthGate } from '@/components/ToolAuthGate';
 import {
   QrCode,
   Download,
@@ -176,7 +177,8 @@ export default function QrCodePage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-5xl mx-auto">
+          <ToolAuthGate toolName="QR Code Generator">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start max-w-5xl mx-auto">
             {/* Left Column: Form & Customization */}
             <div className="lg:col-span-7 bg-white dark:bg-[#141D2B] rounded-[2px] p-5 border border-slate-200 dark:border-[#263448] shadow-sm">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-4 border-b border-slate-200 dark:border-[#263448]">
@@ -420,6 +422,7 @@ export default function QrCodePage() {
               </div>
             </div>
           </div>
+          </ToolAuthGate>
         </section>
 
         <CollegeStudyPromo />

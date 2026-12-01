@@ -1,10 +1,12 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
+import { AuthModal } from '@/components/AuthModal';
+import { useAuth } from '@/lib/use-auth';
 import {
   FileText,
   Layers,
@@ -12,9 +14,20 @@ import {
   Images,
   ArrowRight,
   Sparkles,
+  Lock,
 } from 'lucide-react';
 
 export default function PdfToolsHubPage() {
+  const router = useRouter();
+  const {
+    isAuthenticated,
+    loading: authLoading,
+    isAuthModalOpen,
+    closeAuthModal,
+    requireAuth,
+    handleAuthSuccess,
+  } = useAuth();
+  const isLocked = !authLoading && !isAuthenticated;
   const tools = [
     {
       title: 'Merge PDF',
@@ -47,7 +60,7 @@ export default function PdfToolsHubPage() {
     {
       title: 'AI Chat to PDF',
       description: 'Convert ChatGPT, Claude, Gemini, and Perplexity study conversations into formatted PDFs.',
-      href: '/',
+      href: '/ai-to-pdf',
       icon: FileText,
       badge: 'Core',
     },
@@ -78,10 +91,11 @@ export default function PdfToolsHubPage() {
             {tools.map((t, idx) => {
               const Icon = t.icon;
               return (
-                <Link
+                <button
+                  type="button"
                   key={idx}
-                  href={t.href}
-                  className="group p-5 rounded-[2px] bg-white dark:bg-[#141D2B] border border-slate-200 dark:border-[#263448] hover:border-[#3B82F6] transition shadow-sm flex flex-col justify-between"
+                  onClick={() => requireAuth(() => router.push(t.href))}
+                  className="group text-left p-5 rounded-[2px] bg-white dark:bg-[#141D2B] border border-slate-200 dark:border-[#263448] hover:border-[#3B82F6] transition shadow-sm flex flex-col justify-between cursor-pointer"
                 >
                   <div>
                     <div className="flex items-center justify-between mb-3">
@@ -101,15 +115,22 @@ export default function PdfToolsHubPage() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-[#3B82F6] mt-4 pt-3 border-t border-slate-100 dark:border-[#263448]">
-                    <span>Use Tool</span>
+                  <div className="flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-[#3B82F6] mt-4 pt-3 border-t border-slate-100 dark:border-[#263448] w-full">
+                    {isLocked && <Lock className="w-3 h-3 text-amber-500" />}
+                    <span>{isLocked ? 'Sign In to Use Tool' : 'Use Tool'}</span>
                     <ArrowRight className="w-3 h-3 group-hover:translate-x-1 transition-transform" />
                   </div>
-                </Link>
+                </button>
               );
             })}
           </div>
         </section>
+
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={closeAuthModal}
+          onSuccess={handleAuthSuccess}
+        />
 
         <CollegeStudyPromo />
       </main>

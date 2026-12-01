@@ -5,6 +5,7 @@ import { PDFDocument } from 'pdf-lib';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
+import { ToolAuthGate } from '@/components/ToolAuthGate';
 import {
   FileText,
   Upload,
@@ -108,34 +109,36 @@ export default function CompressPdfPage() {
           </div>
 
           {/* Upload Dropzone */}
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className="max-w-4xl mx-auto p-8 rounded-[2px] border border-dashed border-slate-300 dark:border-[#263448] hover:border-[#3B82F6] cursor-pointer bg-white dark:bg-[#141D2B] text-center"
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/pdf"
-              onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-              className="hidden"
-            />
-            <div className="w-12 h-12 rounded-[2px] bg-slate-100 dark:bg-[#0F1623] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8] flex items-center justify-center mx-auto mb-3">
-              <Upload className="w-6 h-6" />
-            </div>
-            <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-[#E8EDF5] mb-1">
-              Select or Drop PDF File to Compress
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-[#94A3B8] mb-4">
-              Select a PDF document from your phone or computer
-            </p>
-            <button
-              type="button"
-              className="h-10 px-5 bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium text-xs sm:text-sm rounded-[2px] inline-flex items-center gap-2 transition"
+          <ToolAuthGate toolName="Compress PDF">
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="max-w-4xl mx-auto p-8 rounded-[2px] border border-dashed border-slate-300 dark:border-[#263448] hover:border-[#3B82F6] cursor-pointer bg-white dark:bg-[#141D2B] text-center"
             >
-              <Upload className="w-4 h-4" />
-              <span>Choose PDF</span>
-            </button>
-          </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/pdf"
+                onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+                className="hidden"
+              />
+              <div className="w-12 h-12 rounded-[2px] bg-slate-100 dark:bg-[#0F1623] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8] flex items-center justify-center mx-auto mb-3">
+                <Upload className="w-6 h-6" />
+              </div>
+              <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-[#E8EDF5] mb-1">
+                Select or Drop PDF File to Compress
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8] mb-4">
+                Select a PDF document from your phone or computer
+              </p>
+              <button
+                type="button"
+                className="h-10 px-5 bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium text-xs sm:text-sm rounded-[2px] inline-flex items-center gap-2 transition"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Choose PDF</span>
+              </button>
+            </div>
+          </ToolAuthGate>
         </section>
 
         {/* Compress Settings Workspace */}

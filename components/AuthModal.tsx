@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   ShieldCheck,
@@ -26,8 +27,13 @@ export function AuthModal({
 }: AuthModalProps) {
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [mounted, setMounted] = useState(false);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  if (!isOpen || !mounted) return null;
 
   const initiateOAuth = async (provider: 'google' | 'github' | 'twitter') => {
     try {
@@ -54,7 +60,7 @@ export function AuthModal({
     }
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[99999] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
       <div className="w-full max-w-md bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1E293B] rounded-2xl p-6 sm:p-7 shadow-2xl relative text-slate-900 dark:text-white animate-in fade-in zoom-in-95 duration-200 my-8">
         {/* Close Button */}
@@ -170,6 +176,7 @@ export function AuthModal({
           </p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

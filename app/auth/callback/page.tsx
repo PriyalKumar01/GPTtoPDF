@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 function AuthCallbackContent() {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
+  const [isBannedError, setIsBannedError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [userData, setUserData] = useState<{ name: string; email: string; provider: string } | null>(null);
   const [deepLinkUrl, setDeepLinkUrl] = useState('');
@@ -95,6 +96,11 @@ function AuthCallbackContent() {
           }
         } else {
           setStatus('error');
+          if (data.isBanned) {
+            setIsBannedError(true);
+            localStorage.clear();
+            sessionStorage.clear();
+          }
           setErrorMessage(data.error || 'Failed to verify account credentials.');
         }
       })
@@ -171,20 +177,42 @@ function AuthCallbackContent() {
         )}
 
         {status === 'error' && (
-          <div className="space-y-4 animate-in fade-in duration-300">
-            <div className="w-14 h-14 bg-rose-500/10 border border-rose-500 text-rose-400 rounded-full flex items-center justify-center mx-auto text-2xl">
-              ✕
+          isBannedError ? (
+            <div className="space-y-4 animate-in fade-in duration-300">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 font-extrabold text-[11px] uppercase tracking-[0.18em] border border-rose-500/35">
+                BANNED • ACCESS REVOKED
+              </div>
+              <h2 className="text-2xl font-black text-white">Account Banned</h2>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                This account has been permanently banned due to a{' '}
+                <strong className="text-rose-300">violation of our Terms &amp; Conditions</strong>.
+              </p>
+              <div className="p-3.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-left text-xs text-rose-200/90 leading-relaxed">
+                {errorMessage}
+              </div>
+              <a
+                href="/terms"
+                className="block w-full py-3.5 px-4 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-bold rounded-xl shadow-lg shadow-rose-600/30 transition-all text-sm"
+              >
+                Review Terms &amp; Conditions and Exit
+              </a>
             </div>
-            <h2 className="text-xl font-bold text-white">Authentication Failed</h2>
-            <p className="text-sm text-rose-300/90">{errorMessage}</p>
+          ) : (
+            <div className="space-y-4 animate-in fade-in duration-300">
+              <div className="w-14 h-14 bg-rose-500/10 border border-rose-500 text-rose-400 rounded-full flex items-center justify-center mx-auto text-2xl">
+                ✕
+              </div>
+              <h2 className="text-xl font-bold text-white">Authentication Failed</h2>
+              <p className="text-sm text-rose-300/90">{errorMessage}</p>
 
-            <a
-              href="/"
-              className="inline-block mt-4 text-xs font-semibold text-sky-400 hover:underline"
-            >
-              ← Return to Qwik Save Home
-            </a>
-          </div>
+              <a
+                href="/"
+                className="inline-block mt-4 text-xs font-semibold text-sky-400 hover:underline"
+              >
+                ← Return to Qwik Save Home
+              </a>
+            </div>
+          )
         )}
       </div>
     </div>

@@ -14,12 +14,33 @@ export function InitialSplashScreen() {
   const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    // If user just signed out, bypass splash once so they land cleanly on Explore Dashboard
+    if (sessionStorage.getItem('qs_skip_splash') === '1') {
+      sessionStorage.removeItem('qs_skip_splash');
+      setIsAuthenticated(false);
+      setVisible(false);
+      return;
+    }
+
+    // Handle OAuth error query parameter cleanly (e.g. cancelled Google/GitHub/X consent)
+    const params = new URLSearchParams(window.location.search);
+    const errParam = params.get('error');
+    if (errParam) {
+      setErrorMessage(
+        errParam === 'access_denied'
+          ? 'Sign-in was cancelled. Select a provider below to continue.'
+          : decodeURIComponent(errParam)
+      );
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
     // Check if user is already authenticated
     const storedEmail =
-      (typeof window !== 'undefined'
-        ? localStorage.getItem('qs_user_email') ||
-          localStorage.getItem('user_email')
-        : null) || '';
+      localStorage.getItem('qs_user_email') ||
+      localStorage.getItem('user_email') ||
+      '';
 
     if (storedEmail.trim()) {
       setIsAuthenticated(true);
@@ -41,14 +62,17 @@ export function InitialSplashScreen() {
     }
   }, []);
 
+  const showLoader = isAuthenticated === true || loadingProvider !== null;
+
   useEffect(() => {
-    // Dot cycling wave animation (travels left to right smoothly)
+    if (!showLoader) return;
+    // Dot cycling wave animation only while loading/redirecting or entering authenticated
     const dotInterval = setInterval(() => {
       setActiveDot((prev) => (prev + 1) % 7);
     }, 160);
 
     return () => clearInterval(dotInterval);
-  }, []);
+  }, [showLoader]);
 
   const initiateOAuth = async (provider: 'google' | 'github' | 'twitter') => {
     try {
@@ -62,7 +86,7 @@ export function InitialSplashScreen() {
       const res = await fetch(`/api/auth?provider=${provider}`);
       const data = await res.json();
 
-      if (data.success && data.authUrl) {
+      if (data.success && data.authUrl && data.isConfigured !== false) {
         window.location.href = data.authUrl;
       } else {
         setErrorMessage(data.error || `Failed to initiate ${provider} sign-in.`);
@@ -93,30 +117,42 @@ export function InitialSplashScreen() {
           />
         </div>
 
-        {/* Professional 7-Dot Traveling Color Wave Loader */}
-        <div className="flex items-center justify-center gap-2.5 my-2">
-          {[0, 1, 2, 3, 4, 5, 6].map((i) => {
-            const isActive = activeDot === i;
-            const isNear = (activeDot + 6) % 7 === i;
-            return (
-              <span
-                key={i}
-                className={`w-2.5 h-2.5 rounded-full transition-all duration-200 ease-out ${
-                  isActive
-                    ? 'bg-[#1877F2] scale-125 shadow-[0_0_12px_rgba(24,119,242,0.9)]'
-                    : isNear
-                    ? 'bg-[#00B4D8] scale-110 opacity-75'
-                    : 'bg-slate-200 dark:bg-slate-800 scale-90 opacity-40'
-                }`}
-              />
-            );
-          })}
-        </div>
-
-        {/* Minimalist Subtext */}
-        <p className="text-[11px] font-medium tracking-wider text-slate-400 dark:text-[#64748B] mb-5 font-mono">
-          Save in One Click
-        </p>
+        {/* Traveling Wave Loader — ONLY shown when entering authenticated or after clicking a provider */}
+        {showLoader ? (
+          <>
+            <div className="flex items-center justify-center gap-2.5 my-2">
+              {[0, 1, 2, 3, 4, 5, 6].map((i) => {
+                const isActive = activeDot === i;
+                const isNear = (activeDot + 6) % 7 === i;
+                return (
+                  <span
+                    key={i}
+                    className={`w-2.5 h-2.5 rounded-full transition-all duration-200 ease-out ${
+                      isActive
+                        ? 'bg-[#1877F2] scale-125 shadow-[0_0_12px_rgba(24,119,242,0.9)]'
+                        : isNear
+                        ? 'bg-[#00B4D8] scale-110 opacity-75'
+                        : 'bg-slate-200 dark:bg-slate-800 scale-90 opacity-40'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+            <p className="text-[11px] font-medium tracking-wider text-sky-600 dark:text-sky-400 mb-5 font-mono">
+              {loadingProvider
+                ? `Connecting to ${
+                    loadingProvider === 'twitter'
+                      ? 'X'
+                      : loadingProvider.charAt(0).toUpperCase() + loadingProvider.slice(1)
+                  }...`
+                : 'Save in One Click'}
+            </p>
+          </>
+        ) : (
+          <p className="text-[11px] font-medium tracking-wider text-slate-400 dark:text-[#64748B] mb-5 font-mono">
+            Save in One Click
+          </p>
+        )}
 
         {/* If user is not yet logged in: Show the clean 3 OAuth buttons & verified email entry */}
         {isAuthenticated === false && (
@@ -219,6 +255,17 @@ export function InitialSplashScreen() {
               <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
                 Disposable emails from 17,000+ domains are blocked dynamically.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setFading(true);
+                  setTimeout(() => setVisible(false), 250);
+                }}
+                disabled={loadingProvider !== null}
+                className="mt-3 text-[11px] font-semibold text-slate-500 hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400 transition-colors underline underline-offset-4 disabled:opacity-40"
+              >
+                Explore Dashboard Preview (Login required for tools)
+              </button>
             </div>
           </div>
         )}

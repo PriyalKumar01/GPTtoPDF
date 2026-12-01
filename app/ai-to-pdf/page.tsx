@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar';
 import { ConverterHero } from '@/components/ConverterHero';
 import { ConversationPreview } from '@/components/ConversationPreview';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
+import { ToolAuthGate } from '@/components/ToolAuthGate';
 import { Footer } from '@/components/Footer';
 import { ConversationData } from '@/lib/types';
 
@@ -31,11 +32,13 @@ export default function AiToPdfPage() {
 
       <main className="flex-1">
         {/* Hero & Converter Input */}
-        <ConverterHero
-          onConversationReady={handleConversationReady}
-          isProcessing={isProcessing}
-          setIsProcessing={setIsProcessing}
-        />
+        <ToolAuthGate toolName="AI Chat to PDF Converter">
+          <ConverterHero
+            onConversationReady={handleConversationReady}
+            isProcessing={isProcessing}
+            setIsProcessing={setIsProcessing}
+          />
+        </ToolAuthGate>
 
         {/* Conversation Preview & PDF Customizer */}
         {conversation && (

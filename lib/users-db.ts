@@ -137,9 +137,12 @@ export async function getSupabaseUserByEmail(email: string): Promise<UserRecord 
   const { url, key } = getSupabaseConfig();
   if (!url || !key) return null;
 
+  const normalizedEmail = email.toLowerCase().trim();
+  if (!normalizedEmail) return null;
+
   try {
     const res = await fetch(
-      `${url}/rest/v1/users?email=eq.${encodeURIComponent(email.toLowerCase().trim())}&select=*`,
+      `${url}/rest/v1/users?email=ilike.${encodeURIComponent(normalizedEmail)}&select=*`,
       {
         headers: {
           apikey: key,
@@ -153,7 +156,9 @@ export async function getSupabaseUserByEmail(email: string): Promise<UserRecord 
     const data = await res.json();
     if (!Array.isArray(data) || data.length === 0) return null;
 
-    const row = data[0];
+    const row =
+      data.find((r: any) => String(r?.email || '').toLowerCase().trim() === normalizedEmail) ||
+      data[0];
     return {
       id: row.id,
       name: row.name,
@@ -173,13 +178,37 @@ export async function getSupabaseUserByEmail(email: string): Promise<UserRecord 
 }
 
 /**
- * Sync user to Supabase in the background
+ * Sync user to Supabase in the background without ever overwriting Supabase ban flags
  */
 export async function syncUserToSupabase(user: UserRecord): Promise<void> {
   const { url, key } = getSupabaseConfig();
   if (!url || !key) return;
 
   try {
+    const existingRemote = await getSupabaseUserByEmail(user.email);
+    if (existingRemote) {
+      await fetch(
+        `${url}/rest/v1/users?email=eq.${encodeURIComponent(existingRemote.email)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            name: user.name,
+            age: user.age || null,
+            provider: user.provider,
+            verified: user.verified,
+            role: user.role || existingRemote.role || 'user',
+            last_login_at: user.lastLoginAt,
+          }),
+        }
+      );
+      return;
+    }
+
     await fetch(`${url}/rest/v1/users`, {
       method: 'POST',
       headers: {

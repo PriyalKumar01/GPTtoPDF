@@ -56,11 +56,17 @@ export function useAuth() {
     localStorage.removeItem('qs_user_email');
     localStorage.removeItem('qs_user_provider');
     localStorage.removeItem('qs_user_age');
+    localStorage.removeItem('qs_reg_name');
+    localStorage.removeItem('qs_reg_age');
     localStorage.removeItem('user_email');
     localStorage.removeItem('user_name');
     sessionStorage.clear();
+    // Skip InitialSplashScreen once right after explicit sign-out so the user
+    // lands directly on the Explore Dashboard (with every feature locked).
+    sessionStorage.setItem('qs_skip_splash', '1');
     setUser(null);
     window.dispatchEvent(new Event('qs_auth_changed'));
+    window.location.replace('/');
   }, []);
 
   const openAuthModal = useCallback((callback?: () => void) => {

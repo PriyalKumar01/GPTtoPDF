@@ -4,6 +4,7 @@ import React, { useState, useRef } from 'react';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
+import { ToolAuthGate } from '@/components/ToolAuthGate';
 import {
   Images,
   Upload,
@@ -229,50 +230,52 @@ export default function ImageToPdfPage() {
           </div>
 
           {/* Dropzone Container */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`max-w-4xl mx-auto p-8 sm:p-10 rounded-[2px] border border-dashed transition-all cursor-pointer bg-white dark:bg-[#141D2B] ${
-              dragOver
-                ? 'border-blue-500 bg-blue-50/20 dark:bg-[#192536]'
-                : 'border-slate-300 dark:border-[#263448] hover:border-[#3B82F6]'
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
-              onChange={handleFileChange}
-              className="hidden"
-            />
+          <ToolAuthGate toolName="Image to PDF">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={handleDrop}
+              onClick={() => fileInputRef.current?.click()}
+              className={`max-w-4xl mx-auto p-8 sm:p-10 rounded-[2px] border border-dashed transition-all cursor-pointer bg-white dark:bg-[#141D2B] ${
+                dragOver
+                  ? 'border-blue-500 bg-blue-50/20 dark:bg-[#192536]'
+                  : 'border-slate-300 dark:border-[#263448] hover:border-[#3B82F6]'
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,image/gif,image/bmp"
+                onChange={handleFileChange}
+                className="hidden"
+              />
 
-            <div className="w-12 h-12 rounded-[2px] bg-slate-100 dark:bg-[#0F1623] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8] flex items-center justify-center mx-auto mb-3">
-              <FileUp className="w-6 h-6" />
+              <div className="w-12 h-12 rounded-[2px] bg-slate-100 dark:bg-[#0F1623] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8] flex items-center justify-center mx-auto mb-3">
+                <FileUp className="w-6 h-6" />
+              </div>
+
+              <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-[#E8EDF5] mb-1 text-center">
+                Select or Drop Images Here
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8] mb-4 text-center">
+                Supports JPG, PNG, WEBP, GIF, and BMP (Batch selection supported)
+              </p>
+
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  className="h-10 px-5 bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium text-xs sm:text-sm rounded-[2px] flex items-center gap-2 transition"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Browse Images</span>
+                </button>
+              </div>
             </div>
-
-            <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-[#E8EDF5] mb-1 text-center">
-              Select or Drop Images Here
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-[#94A3B8] mb-4 text-center">
-              Supports JPG, PNG, WEBP, GIF, and BMP (Batch selection supported)
-            </p>
-
-            <div className="flex justify-center">
-              <button
-                type="button"
-                className="h-10 px-5 bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium text-xs sm:text-sm rounded-[2px] flex items-center gap-2 transition"
-              >
-                <Upload className="w-4 h-4" />
-                <span>Browse Images</span>
-              </button>
-            </div>
-          </div>
+          </ToolAuthGate>
         </section>
 
         {/* Image Queue & PDF Settings Workspace */}

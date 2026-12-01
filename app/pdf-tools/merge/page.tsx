@@ -5,6 +5,7 @@ import { PDFDocument, degrees, rgb, StandardFonts } from 'pdf-lib';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
+import { ToolAuthGate } from '@/components/ToolAuthGate';
 import {
   FileText,
   Upload,
@@ -297,35 +298,37 @@ export default function MergePdfPage() {
           </div>
 
           {/* Upload Dropzone */}
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            className="max-w-4xl mx-auto p-8 rounded-[2px] border border-dashed border-slate-300 dark:border-[#263448] hover:border-[#3B82F6] cursor-pointer bg-white dark:bg-[#141D2B] text-center transition shadow-xs"
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="application/pdf"
-              onChange={(e) => e.target.files && handleFiles(e.target.files)}
-              className="hidden"
-            />
-            <div className="w-12 h-12 rounded-[2px] bg-slate-100 dark:bg-[#0F1623] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8] flex items-center justify-center mx-auto mb-3">
-              <Upload className="w-6 h-6" />
-            </div>
-            <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-[#E8EDF5] mb-1">
-              Select or Drop PDF Files Here
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-[#94A3B8] mb-4">
-              Upload 2 or more PDF documents to inspect all pages in top-to-bottom sequence
-            </p>
-            <button
-              type="button"
-              className="h-10 px-5 bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium text-xs sm:text-sm rounded-[2px] inline-flex items-center gap-2 transition shadow-xs"
+          <ToolAuthGate toolName="Merge PDF">
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="max-w-4xl mx-auto p-8 rounded-[2px] border border-dashed border-slate-300 dark:border-[#263448] hover:border-[#3B82F6] cursor-pointer bg-white dark:bg-[#141D2B] text-center transition shadow-xs"
             >
-              <Plus className="w-4 h-4" />
-              <span>Browse PDF Files</span>
-            </button>
-          </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="application/pdf"
+                onChange={(e) => e.target.files && handleFiles(e.target.files)}
+                className="hidden"
+              />
+              <div className="w-12 h-12 rounded-[2px] bg-slate-100 dark:bg-[#0F1623] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8] flex items-center justify-center mx-auto mb-3">
+                <Upload className="w-6 h-6" />
+              </div>
+              <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-[#E8EDF5] mb-1">
+                Select or Drop PDF Files Here
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-[#94A3B8] mb-4">
+                Upload 2 or more PDF documents to inspect all pages in top-to-bottom sequence
+              </p>
+              <button
+                type="button"
+                className="h-10 px-5 bg-[#3B82F6] hover:bg-[#2563EB] text-white font-medium text-xs sm:text-sm rounded-[2px] inline-flex items-center gap-2 transition shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Browse PDF Files</span>
+              </button>
+            </div>
+          </ToolAuthGate>
         </section>
 
         {/* Thumbnail Generating Indicator */}
