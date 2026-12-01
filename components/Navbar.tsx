@@ -24,6 +24,7 @@ import {
   User,
   LogOut,
   CheckCircle2,
+  ShieldCheck,
 } from 'lucide-react';
 import { InstagramIcon, FacebookIcon, YouTubeIcon } from '@/components/BrandIcons';
 import { useTheme } from '@/lib/theme-context';
@@ -354,20 +355,20 @@ export function Navbar() {
         </nav>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <Link
             href="/faq"
-            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-slate-700 dark:text-[#94A3B8] hover:text-blue-600 dark:hover:text-[#3B82F6] bg-slate-100 dark:bg-[#0F1623] border border-slate-200 dark:border-[#263448] rounded-[2px] transition-colors"
+            className="hidden sm:inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs text-slate-700 dark:text-[#94A3B8] hover:text-blue-600 dark:hover:text-[#3B82F6] bg-slate-100 dark:bg-[#141D2B] border border-slate-200 dark:border-[#263448] rounded-[4px] transition-colors"
             title="Frequently Asked Questions & Help"
           >
-            <HelpCircle className="w-3.5 h-3.5 text-blue-500" />
-            <span className="font-medium">FAQs</span>
+            <HelpCircle className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+            <span className="font-medium leading-none">FAQs</span>
           </Link>
 
           <button
             onClick={toggleTheme}
             aria-label="Toggle theme"
-            className="w-8 h-8 flex items-center justify-center rounded-[2px] bg-slate-100 dark:bg-[#141D2B] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] transition-colors"
+            className="w-8 h-8 flex items-center justify-center rounded-[4px] bg-slate-100 dark:bg-[#141D2B] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] transition-colors shrink-0"
           >
             {theme === 'dark' ? (
               <Sun className="w-4 h-4 text-[#E8EDF5]" strokeWidth={1.75} />
@@ -376,58 +377,76 @@ export function Navbar() {
             )}
           </button>
 
-          {/* User Account Circular Profile & Dropdown */}
+          {/* User Account Donut Profile Icon & Verified Greenish Card Dropdown */}
           {isAuthenticated && user ? (
-            <div className="relative pl-1" ref={profileDropdownRef}>
+            <div className="relative" ref={profileDropdownRef}>
               <button
                 onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
-                className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold flex items-center justify-center text-xs uppercase shadow-sm border-2 border-white dark:border-[#1E293B] hover:ring-2 hover:ring-blue-400 transition-all focus:outline-none"
-                title={`Account: ${user.name} (${user.email})`}
+                className="relative w-8 h-8 rounded-full p-[2.5px] bg-gradient-to-tr from-emerald-500 via-teal-400 to-green-500 shadow-sm hover:shadow-emerald-500/25 hover:scale-105 transition-all focus:outline-none flex items-center justify-center"
+                title={`Verified Account: ${user.name} (${user.email})`}
                 aria-label="User Account Profile"
               >
-                {user.name.charAt(0)}
+                <span className="w-full h-full rounded-full bg-white dark:bg-[#090D14] flex items-center justify-center">
+                  <User className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={2.2} />
+                </span>
+                <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white dark:border-[#090D14]" />
               </button>
 
               {profileDropdownOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 bg-white dark:bg-[#0B111E] border border-slate-200 dark:border-[#1E293B] rounded-2xl shadow-2xl p-4 z-50 animate-in fade-in zoom-in-95 duration-150">
-                  {/* Header: Avatar, Name & Badges */}
-                  <div className="flex items-center gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-                    <div className="w-11 h-11 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold flex items-center justify-center text-base uppercase shrink-0 shadow-md">
-                      {user.name.charAt(0)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                        {user.name}
-                      </h3>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                          {user.provider === 'google' ? 'Google' : user.provider === 'github' ? 'GitHub' : user.provider === 'twitter' || user.provider === 'x' ? 'X' : user.provider}
-                        </span>
-                        <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle2 className="w-3 h-3" /> 100% Verified
+                <div className="absolute right-0 top-full mt-2 w-72 bg-gradient-to-b from-emerald-50/95 via-white to-emerald-50/60 dark:from-[#071D17] dark:via-[#0B1716] dark:to-[#081213] border border-emerald-500/35 dark:border-emerald-500/30 rounded-[4px] shadow-2xl overflow-hidden z-50 animate-in fade-in zoom-in-95 duration-150">
+                  {/* Top Verified Strip */}
+                  <div className="px-4 py-2 bg-emerald-600/10 dark:bg-emerald-500/15 border-b border-emerald-500/20 flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      Verified Account
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-[3px] text-[9px] font-bold uppercase tracking-wider bg-emerald-600 text-white">
+                      {user.provider === 'google'
+                        ? 'Google'
+                        : user.provider === 'github'
+                        ? 'GitHub'
+                        : user.provider === 'twitter' || user.provider === 'x'
+                        ? 'X'
+                        : user.provider}
+                    </span>
+                  </div>
+
+                  {/* Header: Donut Avatar, Name & Verification */}
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full p-[2.5px] bg-gradient-to-tr from-emerald-500 via-teal-400 to-green-500 shrink-0 shadow-sm">
+                        <div className="w-full h-full rounded-full bg-white dark:bg-[#091513] flex items-center justify-center">
+                          <User className="w-4 h-4 text-emerald-600 dark:text-emerald-400" strokeWidth={2.2} />
+                        </div>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                          {user.name}
+                        </h3>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          <span>100% Verified Identity</span>
                         </span>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Account Email Info */}
-                  <div className="py-2.5 space-y-1 text-left">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                      Verified Account Email
+                    {/* Account Email Info Box */}
+                    <div className="p-2.5 rounded-[3px] bg-emerald-500/[0.07] dark:bg-emerald-500/[0.1] border border-emerald-500/20 text-left space-y-0.5">
+                      <div className="text-[9px] font-bold uppercase tracking-wider text-emerald-700/80 dark:text-emerald-400/80">
+                        Verified Account Email
+                      </div>
+                      <div className="text-xs font-semibold text-slate-800 dark:text-emerald-50 break-all select-all">
+                        {user.email}
+                      </div>
                     </div>
-                    <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 break-all select-all">
-                      {user.email}
-                    </div>
-                  </div>
 
-                  {/* Sign Out Button with Icon */}
-                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    {/* Sign Out Button */}
                     <button
                       onClick={() => {
                         setProfileDropdownOpen(false);
                         signOut();
                       }}
-                      className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold transition-all border border-rose-200 dark:border-rose-500/30"
+                      className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-[3px] bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/10 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-bold transition-all border border-rose-200 dark:border-rose-500/30"
                     >
                       <LogOut className="w-3.5 h-3.5" />
                       <span>Sign Out</span>
@@ -439,7 +458,7 @@ export function Navbar() {
           ) : (
             <button
               onClick={() => openAuthModal()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-[2px] shadow-sm transition-all"
+              className="inline-flex items-center justify-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 rounded-[4px] border border-blue-600 shadow-sm transition-all"
             >
               <User className="w-3.5 h-3.5" />
               <span>Sign In</span>
@@ -448,7 +467,7 @@ export function Navbar() {
 
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="lg:hidden w-8 h-8 flex items-center justify-center rounded-[2px] bg-slate-100 dark:bg-[#141D2B] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8]"
+            className="lg:hidden w-8 h-8 flex items-center justify-center rounded-[4px] bg-slate-100 dark:bg-[#141D2B] border border-slate-200 dark:border-[#263448] text-slate-700 dark:text-[#94A3B8]"
             aria-label="Open navigation menu"
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
@@ -460,25 +479,28 @@ export function Navbar() {
       {mobileMenuOpen && (
         <div className="lg:hidden border-b border-slate-200 dark:border-[#263448] bg-white dark:bg-[#0F1623] px-4 py-3 space-y-3 text-xs max-h-[85vh] overflow-y-auto">
           {/* Mobile Auth Banner */}
-          <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="p-2.5 rounded-[4px] bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-500/30">
             {isAuthenticated && user ? (
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-xs uppercase">
-                    {user.name.charAt(0)}
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full p-[2px] bg-gradient-to-tr from-emerald-500 via-teal-400 to-green-500 shrink-0">
+                    <div className="w-full h-full rounded-full bg-white dark:bg-[#091513] flex items-center justify-center">
+                      <User className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={2.2} />
+                    </div>
                   </div>
                   <div>
-                    <p className="font-bold text-slate-900 dark:text-white leading-tight">
-                      {user.name}
+                    <p className="font-bold text-slate-900 dark:text-white leading-tight flex items-center gap-1">
+                      <span>{user.name}</span>
+                      <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
                     </p>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[170px]">
+                    <p className="text-[10px] text-emerald-700 dark:text-emerald-300/80 truncate max-w-[170px]">
                       {user.email}
                     </p>
                   </div>
                 </div>
                 <button
                   onClick={signOut}
-                  className="px-2 py-1 text-[11px] text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded border border-rose-200 dark:border-rose-900/40"
+                  className="px-2 py-1 text-[11px] font-semibold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-[3px] border border-rose-200 dark:border-rose-900/40"
                 >
                   Sign Out
                 </button>

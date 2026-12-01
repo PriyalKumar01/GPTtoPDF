@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractFacebookMedia } from '@/lib/extract-facebook';
+import { buildPreviewStreamUrl, sealMediaToken } from '@/lib/secure-link';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,9 +32,33 @@ export async function POST(request: NextRequest) {
 
     const result = await extractFacebookMedia(trimmedUrl);
 
+    const sealedFormats = result.formats.map((fmt) => {
+      const filename = `facebook_${fmt.quality.toLowerCase()}_${result.id}.mp4`;
+      const token = sealMediaToken(fmt.url, filename);
+      return {
+        ...fmt,
+        token,
+        url: fmt.needsRender ? '' : buildPreviewStreamUrl(fmt.url, filename),
+      };
+    });
+
+    const thumbFilename = `facebook_thumbnail_${result.id}.jpg`;
+    const thumbnailToken = result.thumbnailUrl ? sealMediaToken(result.thumbnailUrl, thumbFilename) : '';
+    const sealedThumb = result.thumbnailUrl ? buildPreviewStreamUrl(result.thumbnailUrl, thumbFilename) : '';
+    const sealedPreviewVideo = result.downloadUrl
+      ? buildPreviewStreamUrl(result.downloadUrl, `facebook_preview_${result.id}.mp4`)
+      : '';
+
     return NextResponse.json({
       success: true,
-      data: result,
+      data: {
+        ...result,
+        thumbnailUrl: sealedThumb,
+        thumbnailToken,
+        previewUrl: sealedPreviewVideo,
+        downloadUrl: sealedPreviewVideo,
+        formats: sealedFormats,
+      },
     });
   } catch (error: any) {
     console.error('Facebook extraction error:', error);

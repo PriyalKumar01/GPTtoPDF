@@ -21,10 +21,16 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { FacebookResult } from '@/lib/extract-facebook';
+import { FacebookResult, FacebookVideoFormat } from '@/lib/extract-facebook';
 import { DownloaderProgressLoader } from '@/components/DownloaderProgressLoader';
 import { useAuth } from '@/lib/use-auth';
 import { AuthModal } from '@/components/AuthModal';
+import { triggerSecureDownload } from '@/lib/download-client';
+
+type FacebookApiResult = FacebookResult & {
+  thumbnailToken?: string;
+  previewUrl?: string;
+};
 
 export default function FacebookDownloaderPage() {
   const {
@@ -39,8 +45,11 @@ export default function FacebookDownloaderPage() {
   const [loading, setLoading] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<FacebookResult | null>(null);
+  const [result, setResult] = useState<FacebookApiResult | null>(null);
   const [faqOpen, setFaqOpen] = useState<number | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [renderProgress, setRenderProgress] = useState<number | null>(null);
+  const [videoPreviewFailed, setVideoPreviewFailed] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
 
   const handlePaste = async () => {
@@ -59,6 +68,9 @@ export default function FacebookDownloaderPage() {
     setUrl('');
     setError(null);
     setResult(null);
+    setVideoPreviewFailed(false);
+    setDownloadingKey(null);
+    setRenderProgress(null);
   };
 
   const handleSubmit = async (e?: React.FormEvent) => {
@@ -73,6 +85,7 @@ export default function FacebookDownloaderPage() {
       setIsComplete(false);
       setError(null);
       setResult(null);
+      setVideoPreviewFailed(false);
 
       try {
         const res = await fetch('/api/facebook', {
@@ -108,10 +121,85 @@ export default function FacebookDownloaderPage() {
     });
   };
 
-  const getProxyUrl = (mediaUrl: string, filename: string) => {
-    return `/api/proxy-download?url=${encodeURIComponent(mediaUrl)}&filename=${encodeURIComponent(
-      filename
-    )}`;
+  const handleDownloadFormat = async (fmt: FacebookVideoFormat, idx: number) => {
+    if (!result) return;
+    const key = `fmt_${idx}`;
+    const filename = `facebook_${fmt.resolution || fmt.quality.toLowerCase()}_${result.id}.mp4`;
+    setDownloadingKey(key);
+    setError(null);
+
+    try {
+      let finalToken = fmt.token;
+
+      if (fmt.needsRender && fmt.token) {
+        setRenderProgress(0);
+        const startRes = await fetch('/api/facebook/render', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: fmt.token, filename }),
+        });
+        const startData = await startRes.json();
+        if (!startRes.ok || !startData.success) {
+          throw new Error(startData.error || 'Failed to prepare HD video.');
+        }
+
+        if (startData.ready && startData.downloadToken) {
+          finalToken = startData.downloadToken;
+        } else if (startData.taskId) {
+          const startedAt = Date.now();
+          while (Date.now() - startedAt < 90000) {
+            await new Promise((r) => setTimeout(r, 2000));
+            const pollRes = await fetch('/api/facebook/render', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ taskId: startData.taskId, filename }),
+            });
+            const pollData = await pollRes.json();
+            if (!pollRes.ok || !pollData.success) {
+              throw new Error(pollData.error || 'HD muxing failed.');
+            }
+            if (typeof pollData.progress === 'number') {
+              setRenderProgress(pollData.progress);
+            }
+            if (pollData.ready && pollData.downloadToken) {
+              finalToken = pollData.downloadToken;
+              break;
+            }
+          }
+          if (!finalToken || finalToken === fmt.token) {
+            throw new Error('HD rendering timed out. Try 720p HD for instant download.');
+          }
+        }
+      }
+
+      const dlRes = await triggerSecureDownload({
+        token: finalToken,
+        url: fmt.url,
+        filename,
+      });
+      if (!dlRes.ok && dlRes.error) {
+        setError(dlRes.error);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to download this video format.');
+    } finally {
+      setDownloadingKey(null);
+      setRenderProgress(null);
+    }
+  };
+
+  const handleDownloadThumbnail = async () => {
+    if (!result) return;
+    setDownloadingKey('thumb');
+    const dlRes = await triggerSecureDownload({
+      token: result.thumbnailToken,
+      url: result.thumbnailUrl,
+      filename: `facebook_thumbnail_${result.id}.jpg`,
+    });
+    if (!dlRes.ok && dlRes.error) {
+      setError(dlRes.error);
+    }
+    setDownloadingKey(null);
   };
 
   const faqs = [
@@ -266,7 +354,17 @@ export default function FacebookDownloaderPage() {
               {/* Video Preview and Quality Selection */}
               <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
                 <div className="relative rounded-[2px] overflow-hidden bg-black aspect-video max-h-[280px] mx-auto w-full flex items-center justify-center border border-slate-200 dark:border-[#263448]">
-                  {result.thumbnailUrl ? (
+                  {(result.previewUrl || result.downloadUrl) && !videoPreviewFailed ? (
+                    <video
+                      src={result.previewUrl || result.downloadUrl}
+                      poster={result.thumbnailUrl || undefined}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      onError={() => setVideoPreviewFailed(true)}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : result.thumbnailUrl ? (
                     <img
                       src={result.thumbnailUrl}
                       alt={result.title}
@@ -286,62 +384,78 @@ export default function FacebookDownloaderPage() {
                   </h4>
 
                   <div className="space-y-2">
-                    {result.formats.map((fmt, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3 rounded-[2px] bg-slate-50 dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold font-mono ${
-                              fmt.quality === 'HD'
-                                ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
-                                : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                            }`}
-                          >
-                            {fmt.quality}
-                          </span>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <p className="text-xs font-bold text-slate-900 dark:text-[#E8EDF5]">
-                                {fmt.label}
-                              </p>
-                              {fmt.filesizeMb && (
-                                <span className="px-1.5 py-0.2 text-[10px] font-bold font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-[2px]">
-                                  {fmt.filesizeMb}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[10px] text-slate-500 dark:text-[#94A3B8]">
-                              Format: MP4 • {fmt.resolution ? `${fmt.resolution} • ` : ''}High-Speed Direct Stream
-                            </p>
-                          </div>
-                        </div>
-
-                        <a
-                          href={getProxyUrl(
-                            fmt.url,
-                            `facebook_${fmt.quality.toLowerCase()}_${result.id}.mp4`
-                          )}
-                          download
-                          className="h-8 px-3 rounded-[2px] text-xs font-semibold text-white bg-[#1877F2] hover:bg-[#0866FF] flex items-center gap-1.5 transition shadow-sm hover:scale-[1.01]"
+                    {result.formats.map((fmt, idx) => {
+                      const isThisLoading = downloadingKey === `fmt_${idx}`;
+                      return (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-[2px] bg-slate-50 dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-between gap-3"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download {fmt.filesizeMb ? `(${fmt.filesizeMb})` : ''}</span>
-                        </a>
-                      </div>
-                    ))}
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-1.5 py-0.5 rounded-[2px] text-[10px] font-bold font-mono ${
+                                fmt.quality === 'HD'
+                                  ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                                  : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              {fmt.quality}
+                            </span>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <p className="text-xs font-bold text-slate-900 dark:text-[#E8EDF5]">
+                                  {fmt.label}
+                                </p>
+                                {fmt.filesizeMb && (
+                                  <span className="px-1.5 py-0.2 text-[10px] font-bold font-mono bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 rounded-[2px]">
+                                    {fmt.filesizeMb}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[10px] text-slate-500 dark:text-[#94A3B8]">
+                                Format: MP4 • {fmt.resolution ? `${fmt.resolution} • ` : ''}
+                                {fmt.needsRender ? 'HD Audio+Video Mux' : 'High-Speed Direct Stream'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={downloadingKey !== null}
+                            onClick={() => handleDownloadFormat(fmt, idx)}
+                            className="h-8 px-3 rounded-[2px] text-xs font-semibold text-white bg-[#1877F2] hover:bg-[#0866FF] disabled:opacity-60 flex items-center gap-1.5 transition shadow-sm hover:scale-[1.01] shrink-0"
+                          >
+                            {isThisLoading ? (
+                              <>
+                                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                <span>
+                                  {renderProgress !== null ? `Preparing (${renderProgress}%)` : 'Starting...'}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Download{fmt.filesizeMb ? ` (${fmt.filesizeMb})` : ''}</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   {result.thumbnailUrl && (
-                    <a
-                      href={getProxyUrl(result.thumbnailUrl, `facebook_thumbnail_${result.id}.jpg`)}
-                      download
-                      className="w-full mt-1 h-8 px-3 rounded-[2px] text-xs font-medium text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] bg-white dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-center gap-1.5 transition"
+                    <button
+                      type="button"
+                      disabled={downloadingKey !== null}
+                      onClick={handleDownloadThumbnail}
+                      className="w-full mt-1 h-8 px-3 rounded-[2px] text-xs font-medium text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] bg-white dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] disabled:opacity-60 flex items-center justify-center gap-1.5 transition"
                     >
                       <Download className="w-3 h-3" />
-                      <span>Download Video Cover (Thumbnail)</span>
-                    </a>
+                      <span>
+                        {downloadingKey === 'thumb' ? 'Downloading...' : 'Download Video Cover (Thumbnail)'}
+                      </span>
+                    </button>
                   )}
                 </div>
               </div>

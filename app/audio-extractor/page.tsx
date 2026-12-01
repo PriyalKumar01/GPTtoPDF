@@ -18,6 +18,7 @@ import {
 import { DownloaderProgressLoader } from '@/components/DownloaderProgressLoader';
 import { useAuth } from '@/lib/use-auth';
 import { AuthModal } from '@/components/AuthModal';
+import { triggerSecureDownload } from '@/lib/download-client';
 
 export default function AudioExtractorPage() {
   const {
@@ -111,17 +112,15 @@ export default function AudioExtractorPage() {
           throw new Error(data.error || 'Failed to extract audio from this URL.');
         }
 
+        const streamToken = data.data.audioToken || data.data.downloadToken;
         const streamUrl = data.data.audioUrl || data.data.downloadUrl;
-        if (!streamUrl) {
+        if (!streamUrl && !streamToken) {
           throw new Error('No audio stream found for this link.');
         }
 
-        const proxyAudio = `/api/proxy-download?url=${encodeURIComponent(
-          streamUrl
-        )}&filename=audio_${data.data.id}.mp3`;
-
-        setAudioUrl(proxyAudio);
-        setAudioFilename(`audio_${data.data.id}.mp3`);
+        const filename = `audio_${data.data.id}.mp3`;
+        setAudioUrl(streamToken || streamUrl);
+        setAudioFilename(filename);
         setTimeout(() => {
           resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 150);
@@ -349,14 +348,28 @@ export default function AudioExtractorPage() {
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Audio Extracted Successfully!</span>
                 </span>
-                <a
-                  href={audioUrl}
-                  download={audioFilename}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (audioUrl.startsWith('blob:')) {
+                      const a = document.createElement('a');
+                      a.href = audioUrl;
+                      a.download = audioFilename;
+                      a.click();
+                      return;
+                    }
+                    const res = await triggerSecureDownload({
+                      token: audioUrl.startsWith('/api/') ? undefined : audioUrl,
+                      url: audioUrl.startsWith('/api/') ? audioUrl : undefined,
+                      filename: audioFilename,
+                    });
+                    if (!res.ok && res.error) setErrorMsg(res.error);
+                  }}
                   className="h-8 px-3 rounded-[2px] text-xs font-semibold text-white bg-[#3B82F6] hover:bg-[#2563EB] flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Download Again</span>
-                </a>
+                </button>
               </div>
             )}
           </div>

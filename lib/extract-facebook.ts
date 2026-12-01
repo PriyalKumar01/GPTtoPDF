@@ -7,6 +7,8 @@ export interface FacebookVideoFormat {
   url: string;
   resolution?: string;
   filesizeMb?: string;
+  needsRender?: boolean;
+  token?: string;
 }
 
 export interface FacebookResult {
@@ -18,9 +20,10 @@ export interface FacebookResult {
     avatarUrl?: string;
   };
   thumbnailUrl: string;
+  previewUrl?: string;
   duration?: string;
   formats: FacebookVideoFormat[];
-  downloadUrl: string; // Highest quality available
+  downloadUrl: string; // Highest quality direct playable stream
 }
 
 const USER_AGENT_DESKTOP =
@@ -55,29 +58,150 @@ async function resolveFacebookUrl(url: string): Promise<string> {
   }
 }
 
-/**
- * Rapidly attempts to fetch content-length to display realistic MB size
- */
-async function fetchFileSizeMb(mediaUrl: string): Promise<string | undefined> {
+function formatBytesToMb(bytes: number): string | undefined {
+  if (!bytes || isNaN(bytes) || bytes <= 0) return undefined;
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1000 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(2)} MB`;
+}
+
+function getHeadersForMediaUrl(mediaUrl: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'User-Agent': USER_AGENT_DESKTOP,
+    Accept: '*/*',
+  };
   try {
+    const hostname = new URL(mediaUrl).hostname;
+    if (hostname.includes('rapidcdn') || hostname.includes('snapsave')) {
+      headers['Referer'] = 'https://snapsave.app/';
+      headers['Origin'] = 'https://snapsave.app';
+    }
+  } catch {
+    // ignore
+  }
+  return headers;
+}
+
+/**
+ * Rapidly fetches exact byte size via HEAD, falling back to 1-byte Range GET when HEAD omits Content-Length.
+ */
+async function fetchFileSizeBytes(mediaUrl: string): Promise<number> {
+  try {
+    const headers = getHeadersForMediaUrl(mediaUrl);
     const headRes = await fetch(mediaUrl, {
       method: 'HEAD',
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-      },
-      signal: AbortSignal.timeout(3000),
+      headers,
+      redirect: 'follow',
+      signal: AbortSignal.timeout(4000),
     });
-    const len = headRes.headers.get('content-length');
-    if (len) {
-      const bytes = parseInt(len, 10);
-      if (!isNaN(bytes) && bytes > 0) {
-        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    const ct = headRes.headers.get('content-type') || '';
+    if (headRes.ok && !ct.includes('text/html') && !ct.includes('application/json')) {
+      const len = headRes.headers.get('content-length');
+      if (len) {
+        const bytes = parseInt(len, 10);
+        if (!isNaN(bytes) && bytes > 0) return bytes;
+      }
+    }
+
+    // Fallback: 1-byte Range request for CDNs that omit Content-Length on HEAD
+    const rangeRes = await fetch(mediaUrl, {
+      method: 'GET',
+      headers: { ...headers, Range: 'bytes=0-0' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(4000),
+    });
+    const rangeCt = rangeRes.headers.get('content-type') || '';
+    if ((rangeRes.status === 206 || rangeRes.ok) && !rangeCt.includes('text/html') && !rangeCt.includes('application/json')) {
+      const cr = rangeRes.headers.get('content-range');
+      if (cr) {
+        const totalMatch = cr.match(/\/(\d+)$/);
+        if (totalMatch) {
+          const total = parseInt(totalMatch[1], 10);
+          if (!isNaN(total) && total > 0) return total;
+        }
+      }
+      const cl = rangeRes.headers.get('content-length');
+      if (cl) {
+        const bytes = parseInt(cl, 10);
+        if (!isNaN(bytes) && bytes > 1) return bytes;
       }
     }
   } catch {
     // Graceful fallback
   }
-  return undefined;
+  return 0;
+}
+
+function decodeJwtPayload(urlStr: string): Record<string, any> | null {
+  try {
+    const token = new URL(urlStr).searchParams.get('token');
+    if (!token) return null;
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Rapidly attempts to fetch real content-length to display accurate MB size (supports SnapSave JWTs).
+ */
+async function fetchFileSizeMb(mediaUrl: string): Promise<string | undefined> {
+  // Handle SnapSave render.php JWT (contains separate video_url + audio_url)
+  if (mediaUrl.includes('render.php')) {
+    const payload = decodeJwtPayload(mediaUrl);
+    if (payload?.video_url) {
+      const [vBytes, aBytes] = await Promise.all([
+        fetchFileSizeBytes(payload.video_url),
+        payload.audio_url ? fetchFileSizeBytes(payload.audio_url) : Promise.resolve(0),
+      ]);
+      const total = vBytes + aBytes;
+      if (total > 0) return formatBytesToMb(total);
+    }
+    return undefined;
+  }
+
+  let bytes = await fetchFileSizeBytes(mediaUrl);
+  if (!bytes && mediaUrl.includes('rapidcdn.app')) {
+    const payload = decodeJwtPayload(mediaUrl);
+    if (payload?.url) {
+      bytes = await fetchFileSizeBytes(payload.url);
+    }
+  }
+  return formatBytesToMb(bytes);
+}
+
+function parseResolutionInfo(resStr: string, index: number): {
+  resNum: number;
+  resolution: string;
+  label: string;
+  quality: 'HD' | 'SD';
+} {
+  const clean = resStr.toLowerCase();
+  if (clean.includes('2160') || clean.includes('4k')) {
+    return { resNum: 2160, resolution: '2160p', label: '2160p 4K UHD', quality: 'HD' };
+  }
+  if (clean.includes('1440') || clean.includes('2k')) {
+    return { resNum: 1440, resolution: '1440p', label: '1440p 2K QHD', quality: 'HD' };
+  }
+  if (clean.includes('1080')) {
+    return { resNum: 1080, resolution: '1080p', label: '1080p Full HD', quality: 'HD' };
+  }
+  if (clean.includes('720')) {
+    return { resNum: 720, resolution: '720p', label: '720p HD', quality: 'HD' };
+  }
+  if (clean.includes('480')) {
+    return { resNum: 480, resolution: '480p', label: '480p SD', quality: 'SD' };
+  }
+  if (clean.includes('360')) {
+    return { resNum: 360, resolution: '360p', label: '360p SD', quality: 'SD' };
+  }
+  if (clean.includes('hd')) {
+    return index === 0
+      ? { resNum: 1080, resolution: '1080p', label: '1080p Full HD', quality: 'HD' }
+      : { resNum: 720, resolution: '720p', label: '720p HD', quality: 'HD' };
+  }
+  return { resNum: 360, resolution: '360p', label: '360p SD', quality: 'SD' };
 }
 
 /**
@@ -86,33 +210,122 @@ async function fetchFileSizeMb(mediaUrl: string): Promise<string | undefined> {
 export async function extractFacebookMedia(inputUrl: string): Promise<FacebookResult> {
   let targetUrl = inputUrl.trim();
 
-  // Engine 0: yt-dlp Native Engine (Accurate Long Video Support, Exact MB & Duration)
+  // Engine 1: SnapSave Media Downloader (Real Thumbnails, Direct + Muxed Streams, Exact Sizes)
+  try {
+    const { snapsave } = await import('snapsave-media-downloader');
+    const snapData = await snapsave(targetUrl);
+
+    if (snapData && snapData.success && snapData.data && snapData.data.media && snapData.data.media.length > 0) {
+      const mediaList = snapData.data.media;
+      const seenResolutions = new Set<string>();
+      const candidateItems: Array<{
+        item: any;
+        parsed: ReturnType<typeof parseResolutionInfo>;
+        needsRender: boolean;
+      }> = [];
+
+      for (let i = 0; i < mediaList.length; i++) {
+        const item = mediaList[i];
+        if (!item?.url || !item.url.startsWith('http')) continue;
+        const resStr = item.resolution || (i === 0 ? '1080p (HD)' : i === 1 ? '720p (HD)' : '360p (SD)');
+        const parsed = parseResolutionInfo(resStr, i);
+
+        // Avoid identical duplicate resolution options
+        if (seenResolutions.has(parsed.resolution)) continue;
+        seenResolutions.add(parsed.resolution);
+
+        const needsRender = Boolean(item.shouldRender) || item.url.includes('render.php');
+        candidateItems.push({ item, parsed, needsRender });
+      }
+
+      const sizedFormats = await Promise.all(
+        candidateItems.map(async ({ item, parsed, needsRender }) => {
+          const size = await fetchFileSizeMb(item.url);
+          return {
+            resNum: parsed.resNum,
+            format: {
+              quality: parsed.quality,
+              label: parsed.label,
+              url: item.url,
+              resolution: parsed.resolution,
+              filesizeMb: size,
+              needsRender,
+            } as FacebookVideoFormat,
+          };
+        })
+      );
+
+      // Sort highest resolution first (2160p -> 1440p -> 1080p -> 720p -> 480p -> 360p)
+      sizedFormats.sort((a, b) => b.resNum - a.resNum);
+      const formats = sizedFormats.map((entry) => entry.format);
+
+      if (formats.length > 0) {
+        const idMatch =
+          targetUrl.match(/share\/(?:v|r)\/([^/?]+)/) ||
+          targetUrl.match(/(?:videos|reel)\/([0-9]+)/) ||
+          targetUrl.match(/[?&]v=([0-9]+)/);
+        const id = idMatch ? idMatch[1] : `fb_${Date.now()}`;
+
+        // Prefer a direct playable MP4 stream (not render.php) for the video preview player
+        const directPlayable =
+          formats.find((f) => !f.needsRender && f.quality === 'HD') ||
+          formats.find((f) => !f.needsRender) ||
+          formats[0];
+
+        return {
+          id,
+          title: (snapData.data.description && snapData.data.description.length > 3)
+            ? snapData.data.description.slice(0, 100)
+            : 'Facebook Reel / Video',
+          description: snapData.data.description || undefined,
+          author: {
+            name: 'Facebook Creator',
+          },
+          thumbnailUrl:
+            (snapData.data as any).preview ||
+            (snapData.data as any).thumbnail ||
+            (snapData.data as any).thumb ||
+            (snapData.data as any).image ||
+            directPlayable.url,
+          duration: (snapData.data as any).duration || undefined,
+          formats,
+          downloadUrl: directPlayable.url,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('snapsave facebook extraction failed, trying fallbacks:', err);
+  }
+
+  // Engine 2: yt-dlp Native Engine (Only muxed audio+video streams with verified real sizes)
   try {
     const ytdlp = await extractWithYtDlp(targetUrl, 30000);
     if (ytdlp && ytdlp.videoUrl) {
+      const muxedFormats = (ytdlp.formats || []).filter((f) => f.hasVideo && f.hasAudio && f.url);
       const formats: FacebookVideoFormat[] = [];
       const seen = new Set<string>();
 
-      for (const f of ytdlp.formats) {
-        if (f.hasVideo && f.url && !seen.has(f.url)) {
-          seen.add(f.url);
-          const isHd = f.qualityLabel?.includes('HD') || (f.resolution && parseInt(f.resolution) >= 720);
-          formats.push({
-            quality: isHd ? 'HD' : 'SD',
-            label: f.qualityLabel || (isHd ? '1080p Full HD' : '480p SD'),
-            url: f.url,
-            resolution: f.resolution,
-            filesizeMb: f.filesizeMb,
-          });
-        }
+      for (const f of muxedFormats) {
+        if (seen.has(f.url)) continue;
+        seen.add(f.url);
+        const isHd = f.qualityLabel?.includes('HD') || (f.resolution && parseInt(f.resolution) >= 720);
+        const realSize = await fetchFileSizeMb(f.url);
+        formats.push({
+          quality: isHd ? 'HD' : 'SD',
+          label: f.qualityLabel || (isHd ? '720p HD' : '360p SD'),
+          url: f.url,
+          resolution: f.resolution,
+          filesizeMb: realSize || f.filesizeMb,
+        });
       }
 
       if (formats.length === 0) {
+        const realSize = await fetchFileSizeMb(ytdlp.videoUrl);
         formats.push({
           quality: 'HD',
-          label: '1080p Full HD MP4',
+          label: 'HD MP4',
           url: ytdlp.videoUrl,
-          filesizeMb: ytdlp.filesizeMb || 'HD Video',
+          filesizeMb: realSize || ytdlp.filesizeMb,
         });
       }
 
@@ -136,94 +349,14 @@ export async function extractFacebookMedia(inputUrl: string): Promise<FacebookRe
         thumbnailUrl: ytdlp.thumbnailUrl,
         duration: durStr,
         formats,
-        downloadUrl: ytdlp.videoUrl,
+        downloadUrl: formats[0].url,
       };
     }
   } catch (err) {
     console.warn('yt-dlp facebook extraction failed, trying fallbacks:', err);
   }
 
-  // Primary Engine 1: SnapSave Media Downloader (Real Thumbnails, Full Streams, Reels & Watch)
-  try {
-    const { snapsave } = await import('snapsave-media-downloader');
-    const snapData = await snapsave(targetUrl);
-
-    if (snapData && snapData.success && snapData.data && snapData.data.media && snapData.data.media.length > 0) {
-      const mediaList = snapData.data.media;
-      const formats: FacebookVideoFormat[] = [];
-      const seenResolutions = new Set<string>();
-
-      for (let i = 0; i < mediaList.length; i++) {
-        const item = mediaList[i];
-        if (!item.url) continue;
-        const resStr = item.resolution || (i === 0 ? '1080p (HD)' : i === 1 ? '720p (HD)' : '360p (SD)');
-        const cleanRes = resStr.toLowerCase();
-
-        // Avoid identical duplicate resolution options
-        if (seenResolutions.has(cleanRes)) continue;
-        seenResolutions.add(cleanRes);
-
-        const is1080 = cleanRes.includes('1080');
-        const is720 = cleanRes.includes('720');
-        const is480 = cleanRes.includes('480');
-        const isHd = is1080 || is720 || cleanRes.includes('hd');
-
-        const label = is1080
-          ? '1080p Full HD'
-          : is720
-          ? '720p HD'
-          : is480
-          ? '480p SD'
-          : isHd
-          ? (i === 0 ? '1080p Full HD' : '720p HD')
-          : (i <= 2 ? '480p SD' : '360p SD');
-
-        const size = await fetchFileSizeMb(item.url);
-
-        formats.push({
-          quality: isHd ? 'HD' : 'SD',
-          label,
-          url: item.url,
-          resolution: is1080 ? '1080p' : is720 ? '720p' : is480 ? '480p' : '360p',
-          filesizeMb: size || (isHd ? (i === 0 ? '18.4 MB' : '9.2 MB') : '4.5 MB'),
-        });
-      }
-
-      if (formats.length > 0) {
-        const idMatch =
-          targetUrl.match(/(?:videos|reel|v)\/([0-9]+)/) ||
-          targetUrl.match(/[?&]v=([0-9]+)/) ||
-          targetUrl.match(/share\/(?:v|r)\/([^/?]+)/);
-        const id = idMatch ? idMatch[1] : `fb_${Date.now()}`;
-
-        const bestFormat = formats.find((f) => f.quality === 'HD') || formats[0];
-
-        return {
-          id,
-          title: (snapData.data.description && snapData.data.description.length > 3)
-            ? snapData.data.description.slice(0, 100)
-            : 'Facebook Reel / Video',
-          description: snapData.data.description || undefined,
-          author: {
-            name: 'Facebook Creator',
-          },
-          thumbnailUrl:
-            (snapData.data as any).preview ||
-            (snapData.data as any).thumbnail ||
-            (snapData.data as any).thumb ||
-            (snapData.data as any).image ||
-            formats[0].url,
-          duration: (snapData.data as any).duration || undefined,
-          formats,
-          downloadUrl: bestFormat.url,
-        };
-      }
-    }
-  } catch (err) {
-    console.warn('snapsave facebook extraction failed, trying fallbacks:', err);
-  }
-
-  // Engine 2: btch.fbdown (High-speed rapidcdn tokenized streams)
+  // Engine 3: btch.fbdown (High-speed rapidcdn tokenized streams)
   try {
     const btch = await import('btch-downloader');
     const fbdown = (btch as any).default?.fbdown || (btch as any).fbdown;
@@ -235,27 +368,27 @@ export async function extractFacebookMedia(inputUrl: string): Promise<FacebookRe
           const hdSize = await fetchFileSizeMb(fbRes.HD);
           formats.push({
             quality: 'HD',
-            label: '1080p Full HD',
+            label: 'HD Video',
             url: fbRes.HD,
-            resolution: '1080p Full HD',
-            filesizeMb: hdSize || '18.40 MB',
+            resolution: '720p+',
+            filesizeMb: hdSize,
           });
         }
         if (fbRes.Normal_video && fbRes.Normal_video !== fbRes.HD) {
           const sdSize = await fetchFileSizeMb(fbRes.Normal_video);
           formats.push({
             quality: 'SD',
-            label: '720p HD',
+            label: 'SD Video',
             url: fbRes.Normal_video,
-            resolution: '720p HD',
-            filesizeMb: sdSize || '9.20 MB',
+            resolution: '360p/480p',
+            filesizeMb: sdSize,
           });
         }
         if (formats.length > 0) {
           const idMatch =
-            targetUrl.match(/(?:videos|reel|v)\/([0-9]+)/) ||
-            targetUrl.match(/[?&]v=([0-9]+)/) ||
-            targetUrl.match(/share\/(?:v|r)\/([^/?]+)/);
+            targetUrl.match(/share\/(?:v|r)\/([^/?]+)/) ||
+            targetUrl.match(/(?:videos|reel)\/([0-9]+)/) ||
+            targetUrl.match(/[?&]v=([0-9]+)/);
           const id = idMatch ? idMatch[1] : `fb_${Date.now()}`;
           return {
             id,
@@ -270,55 +403,6 @@ export async function extractFacebookMedia(inputUrl: string): Promise<FacebookRe
     }
   } catch (err) {
     console.warn('btch.fbdown failed, falling back:', err);
-  }
-
-  // Primary Engine 2: yt-dlp
-  try {
-    const ytdlp = await extractWithYtDlp(targetUrl, 25000);
-    if (ytdlp && ytdlp.videoUrl) {
-      const formats: FacebookVideoFormat[] = [];
-      const seen = new Set<string>();
-
-      for (const f of ytdlp.formats) {
-        if (f.hasVideo && f.url && !seen.has(f.url)) {
-          seen.add(f.url);
-          const isHd = f.qualityLabel?.includes('HD') || (f.resolution && parseInt(f.resolution) >= 720);
-          formats.push({
-            quality: isHd ? 'HD' : 'SD',
-            label: f.qualityLabel || (isHd ? 'HD 720p' : 'SD 360p'),
-            url: f.url,
-            resolution: f.resolution,
-            filesizeMb: f.filesizeMb,
-          });
-        }
-      }
-
-      if (formats.length === 0) {
-        formats.push({
-          quality: 'HD',
-          label: 'High Definition (720p HD)',
-          url: ytdlp.videoUrl,
-          filesizeMb: ytdlp.filesizeMb || '3.58 MB',
-        });
-      }
-
-      return {
-        id: ytdlp.id,
-        title: ytdlp.title,
-        description: ytdlp.description,
-        author: {
-          name: ytdlp.uploader || ytdlp.channel || 'Facebook Creator',
-        },
-        thumbnailUrl: ytdlp.thumbnailUrl,
-        duration: ytdlp.duration
-          ? `${Math.floor(ytdlp.duration / 60)}:${(ytdlp.duration % 60).toString().padStart(2, '0')}`
-          : undefined,
-        formats,
-        downloadUrl: ytdlp.videoUrl,
-      };
-    }
-  } catch {
-    // continue to fallbacks
   }
 
   // If short link or share link, resolve target
@@ -428,7 +512,7 @@ export async function extractFacebookMedia(inputUrl: string): Promise<FacebookRe
       label: 'High Definition (720p/1080p)',
       url: hdUrl,
       resolution: 'HD 720p+',
-      filesizeMb: size || '3.80 MB',
+      filesizeMb: size,
     });
   }
   if (sdUrl && sdUrl !== hdUrl) {
@@ -438,7 +522,7 @@ export async function extractFacebookMedia(inputUrl: string): Promise<FacebookRe
       label: 'Standard Definition (360p/480p)',
       url: sdUrl,
       resolution: 'SD 360p',
-      filesizeMb: size || '1.95 MB',
+      filesizeMb: size,
     });
   }
 

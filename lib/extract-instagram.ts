@@ -5,6 +5,8 @@ export interface InstagramMediaItem {
   type: 'video' | 'photo';
   url: string;
   thumbnailUrl?: string;
+  token?: string;
+  thumbnailToken?: string;
   width?: number;
   height?: number;
 }
@@ -27,6 +29,7 @@ export interface InstagramResult {
     comments?: number;
   };
   thumbnailUrl: string;
+  thumbnailToken?: string;
   mediaItems: InstagramMediaItem[];
   downloadUrl: string;
   requiresAuth?: boolean;

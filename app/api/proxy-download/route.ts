@@ -1,26 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { unsealMediaToken } from '@/lib/secure-link';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
  * Universal Proxy Download Route
- * Bypasses CORS, IP binding, and CDN hotlink protections (Instagram/Facebook/YouTube/etc.)
- * by fetching media upstream and piping it with Content-Disposition: attachment.
+ * Supports both encrypted media tokens (`t`) and direct URLs (`url`) via GET or POST
+ * so upstream CDN/scraper URLs never need to be exposed to client hover/copy actions.
  */
-export async function GET(request: NextRequest) {
+async function handleProxyStream(
+  request: NextRequest,
+  params: {
+    token?: string | null;
+    url?: string | null;
+    filename?: string | null;
+    inline?: boolean;
+  }
+) {
   try {
-    const { searchParams } = new URL(request.url);
-    const mediaUrl = searchParams.get('url');
-    const rawFilename = searchParams.get('filename') || 'download_media.mp4';
-    const isInline = searchParams.get('inline') === '1' || searchParams.get('preview') === '1';
+    let mediaUrl = params.url || '';
+    let resolvedFilename = params.filename || '';
 
-    if (!mediaUrl) {
-      return NextResponse.json({ error: 'Missing media "url" query parameter' }, { status: 400 });
+    if (params.token) {
+      const unsealed = unsealMediaToken(params.token);
+      if (!unsealed) {
+        return NextResponse.json(
+          { error: 'Download session expired or invalid. Please re-fetch the link.' },
+          { status: 400 }
+        );
+      }
+      mediaUrl = unsealed.url;
+      if (!resolvedFilename && unsealed.filename) {
+        resolvedFilename = unsealed.filename;
+      }
     }
 
-    // Sanitize filename
-    const filename = rawFilename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    if (!mediaUrl) {
+      return NextResponse.json({ error: 'Missing media parameter' }, { status: 400 });
+    }
+
+    const filename = (resolvedFilename || 'download_media.mp4').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const isInline = Boolean(params.inline);
 
     // Parse URL to ensure it's a valid HTTP(S) URL
     let parsedUrl: URL;
@@ -33,15 +54,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid URL provided' }, { status: 400 });
     }
 
-    // Set proper headers based on upstream host
     const headers: Record<string, string> = {
       'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       Accept: '*/*',
       'Accept-Language': 'en-US,en;q=0.9',
     };
 
-    if (parsedUrl.hostname.includes('rapidcdn') || parsedUrl.hostname.includes('snapsave')) {
+    if (
+      parsedUrl.hostname.includes('rapidcdn') ||
+      parsedUrl.hostname.includes('snapsave') ||
+      parsedUrl.hostname.includes('snapxcdn')
+    ) {
       headers['Referer'] = 'https://snapsave.app/';
       headers['Origin'] = 'https://snapsave.app';
     } else if (parsedUrl.hostname.includes('cdninstagram') || parsedUrl.hostname.includes('instagram')) {
@@ -66,8 +90,9 @@ export async function GET(request: NextRequest) {
     if (!response.ok && (response.status === 403 || response.status === 401)) {
       const cleanHeaders: Record<string, string> = {
         'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         Accept: '*/*',
+        ...(clientRange ? { Range: clientRange } : {}),
       };
       const retryResponse = await fetch(mediaUrl, {
         headers: cleanHeaders,
@@ -85,7 +110,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Ensure proper media content type for media players
     let contentType = response.headers.get('content-type') || '';
     if (contentType.includes('text/html') || contentType.includes('application/json')) {
       return NextResponse.json(
@@ -94,7 +118,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if (filename.endsWith('.mp4') || (!contentType || contentType === 'application/octet-stream')) {
+    if (filename.endsWith('.mp4') || !contentType || contentType === 'application/octet-stream') {
       if (filename.endsWith('.mp4')) contentType = 'video/mp4';
       else if (filename.endsWith('.mp3')) contentType = 'audio/mpeg';
       else if (filename.endsWith('.jpg') || filename.endsWith('.jpeg')) contentType = 'image/jpeg';
@@ -120,7 +144,6 @@ export async function GET(request: NextRequest) {
       responseHeaders['Content-Range'] = contentRange;
     }
 
-    // Return piped readable stream
     return new NextResponse(response.body as unknown as ReadableStream, {
       status: response.status === 206 ? 206 : 200,
       headers: responseHeaders,
@@ -132,4 +155,35 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+export async function GET(request: NextRequest) {
+  const { searchParams } = new URL(request.url);
+  return handleProxyStream(request, {
+    token: searchParams.get('t'),
+    url: searchParams.get('url'),
+    filename: searchParams.get('filename'),
+    inline: searchParams.get('inline') === '1' || searchParams.get('preview') === '1',
+  });
+}
+
+export async function POST(request: NextRequest) {
+  const ct = request.headers.get('content-type') || '';
+  if (ct.includes('application/json')) {
+    const body = await request.json().catch(() => ({}));
+    return handleProxyStream(request, {
+      token: body.t || body.token,
+      url: body.url,
+      filename: body.filename,
+      inline: body.inline === true || body.inline === '1',
+    });
+  }
+
+  const formData = await request.formData().catch(() => null);
+  return handleProxyStream(request, {
+    token: formData?.get('t')?.toString() || formData?.get('token')?.toString() || null,
+    url: formData?.get('url')?.toString() || null,
+    filename: formData?.get('filename')?.toString() || null,
+    inline: formData?.get('inline')?.toString() === '1',
+  });
 }

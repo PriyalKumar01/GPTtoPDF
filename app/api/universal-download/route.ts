@@ -4,13 +4,98 @@ import { promisify } from 'node:util';
 import { extractWithYtDlp } from '@/lib/ytdlp-runner';
 import { extractFacebookMedia } from '@/lib/extract-facebook';
 import { extractInstagramMedia } from '@/lib/extract-instagram';
+import { buildPreviewStreamUrl, isHttpUrl, sealMediaToken } from '@/lib/secure-link';
 
 const execFileAsync = promisify(execFile);
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+function unwrapAndSealUrl(rawOrProxyUrl: string | undefined, filename: string): { token: string; previewUrl: string } {
+  if (!rawOrProxyUrl) return { token: '', previewUrl: '' };
+  let targetUrl = rawOrProxyUrl;
+  let targetFilename = filename;
+
+  if (rawOrProxyUrl.startsWith('/api/proxy-download')) {
+    try {
+      const parsed = new URL(rawOrProxyUrl, 'https://localhost');
+      const u = parsed.searchParams.get('url');
+      const fn = parsed.searchParams.get('filename');
+      if (u) targetUrl = u;
+      if (fn) targetFilename = fn;
+      const existingToken = parsed.searchParams.get('t');
+      if (existingToken) {
+        return {
+          token: existingToken,
+          previewUrl: `/api/proxy-download?t=${encodeURIComponent(existingToken)}&inline=1`,
+        };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!isHttpUrl(targetUrl)) return { token: '', previewUrl: rawOrProxyUrl };
+  const token = sealMediaToken(targetUrl, targetFilename);
+  return {
+    token,
+    previewUrl: buildPreviewStreamUrl(targetUrl, targetFilename),
+  };
+}
+
+function sealUniversalData(data: any) {
+  if (!data || typeof data !== 'object') return data;
+  const baseId = data.id || 'media';
+  const platform = data.platform || 'video';
+
+  const dl = unwrapAndSealUrl(data.downloadUrl, `${platform}_${baseId}.mp4`);
+  const hd = unwrapAndSealUrl(data.hdDownloadUrl, `${platform}_${baseId}_hd.mp4`);
+  const aud = unwrapAndSealUrl(data.audioUrl, `audio_${baseId}.mp3`);
+  const thumb = unwrapAndSealUrl(data.thumbnailUrl, `thumbnail_${baseId}.jpg`);
+
+  const sealedFormats = Array.isArray(data.formats)
+    ? data.formats.map((fmt: any, idx: number) => {
+        const ext = fmt.ext || 'mp4';
+        const labelSlug = (fmt.qualityLabel || `q${idx}`).replace(/\s+/g, '_');
+        const fSealed = unwrapAndSealUrl(fmt.directUrl || fmt.url, `${platform}_${baseId}_${labelSlug}.${ext}`);
+        const { directUrl: _omit, ...rest } = fmt;
+        return {
+          ...rest,
+          token: fSealed.token,
+          url: fSealed.previewUrl,
+        };
+      })
+    : undefined;
+
+  return {
+    ...data,
+    downloadUrl: dl.previewUrl,
+    downloadToken: dl.token,
+    ...(data.hdDownloadUrl ? { hdDownloadUrl: hd.previewUrl, hdDownloadToken: hd.token } : {}),
+    ...(data.audioUrl ? { audioUrl: aud.previewUrl, audioToken: aud.token } : {}),
+    ...(data.thumbnailUrl ? { thumbnailUrl: thumb.previewUrl, thumbnailToken: thumb.token } : {}),
+    ...(sealedFormats ? { formats: sealedFormats } : {}),
+    directDownloadUrl: undefined,
+  };
+}
+
 export async function POST(request: NextRequest) {
+  const innerRes = await handleUniversalPost(request);
+  try {
+    const json = await innerRes.json();
+    if (json?.success && json?.data) {
+      return NextResponse.json(
+        { success: true, data: sealUniversalData(json.data) },
+        { status: innerRes.status }
+      );
+    }
+    return NextResponse.json(json, { status: innerRes.status });
+  } catch {
+    return innerRes;
+  }
+}
+
+async function handleUniversalPost(request: NextRequest) {
   try {
     const { url } = await request.json().catch(() => ({}));
 

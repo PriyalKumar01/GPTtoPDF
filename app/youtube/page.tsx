@@ -22,6 +22,7 @@ import { YouTubeIcon } from '@/components/BrandIcons';
 import { DownloaderProgressLoader } from '@/components/DownloaderProgressLoader';
 import { useAuth } from '@/lib/use-auth';
 import { AuthModal } from '@/components/AuthModal';
+import { triggerSecureDownload } from '@/lib/download-client';
 
 export default function UniversalDownloaderPage() {
   const {
@@ -98,10 +99,16 @@ export default function UniversalDownloaderPage() {
     });
   };
 
-  const getProxyUrl = (mediaUrl: string, filename: string) => {
-    return `/api/proxy-download?url=${encodeURIComponent(mediaUrl)}&filename=${encodeURIComponent(
-      filename
-    )}`;
+  const handleSecureDownload = async (
+    token: string | undefined,
+    mediaUrl: string,
+    filename: string
+  ) => {
+    setError(null);
+    const res = await triggerSecureDownload({ token, url: mediaUrl, filename });
+    if (!res.ok && res.error) {
+      setError(res.error);
+    }
   };
 
   const faqs = [
@@ -297,11 +304,17 @@ export default function UniversalDownloaderPage() {
                   {result.formats && result.formats.length > 0 ? (
                     <div className="space-y-2">
                       {result.formats.map((fmt: any, idx: number) => (
-                        <a
+                        <button
                           key={idx}
-                          href={getProxyUrl(fmt.url, `${result.platform}_${result.id}_${fmt.qualityLabel.replace(/\s+/g, '_')}.${fmt.ext || 'mp4'}`)}
-                          download
-                          className="h-10 px-4 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-[#DC2626] hover:bg-[#B91C1C] flex items-center justify-between transition shadow-xs group"
+                          type="button"
+                          onClick={() =>
+                            handleSecureDownload(
+                              fmt.token,
+                              fmt.url,
+                              `${result.platform}_${result.id}_${fmt.qualityLabel.replace(/\s+/g, '_')}.${fmt.ext || 'mp4'}`
+                            )
+                          }
+                          className="w-full h-10 px-4 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-[#DC2626] hover:bg-[#B91C1C] flex items-center justify-between transition shadow-xs group"
                         >
                           <div className="flex items-center gap-2">
                             <Download className="w-4 h-4 group-hover:translate-y-0.5 transition-transform" />
@@ -310,19 +323,23 @@ export default function UniversalDownloaderPage() {
                           <span className="text-[11px] font-mono px-2 py-0.5 rounded-[2px] bg-black/25 text-white/90">
                             {fmt.filesizeMb || 'Direct HD'}
                           </span>
-                        </a>
+                        </button>
                       ))}
                     </div>
                   ) : (
                     result.downloadUrl && (
-                      <a
-                        href={
-                          result.platform === 'tiktok'
-                            ? getProxyUrl(result.downloadUrl, `tiktok_${result.id}_nowatermark.mp4`)
-                            : getProxyUrl(result.downloadUrl, `video_${result.id}.mp4`)
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSecureDownload(
+                            result.downloadToken,
+                            result.downloadUrl,
+                            result.platform === 'tiktok'
+                              ? `tiktok_${result.id}_nowatermark.mp4`
+                              : `video_${result.id}.mp4`
+                          )
                         }
-                        download
-                        className="h-10 px-4 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-[#DC2626] hover:bg-[#B91C1C] flex items-center justify-between transition shadow-xs"
+                        className="w-full h-10 px-4 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-[#DC2626] hover:bg-[#B91C1C] flex items-center justify-between transition shadow-xs"
                       >
                         <div className="flex items-center gap-2">
                           <Download className="w-4 h-4" />
@@ -337,15 +354,21 @@ export default function UniversalDownloaderPage() {
                             {result.filesizeMb}
                           </span>
                         )}
-                      </a>
+                      </button>
                     )
                   )}
 
                   {result.audioUrl && (
-                    <a
-                      href={getProxyUrl(result.audioUrl, `audio_${result.id}.mp3`)}
-                      download
-                      className="h-9 px-4 rounded-[2px] font-medium text-xs text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] bg-slate-100 dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-between transition"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSecureDownload(
+                          result.audioToken,
+                          result.audioUrl,
+                          `audio_${result.id}.mp3`
+                        )
+                      }
+                      className="w-full h-9 px-4 rounded-[2px] font-medium text-xs text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] bg-slate-100 dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-between transition"
                     >
                       <div className="flex items-center gap-2">
                         <Music className="w-3.5 h-3.5 text-indigo-500" />
@@ -354,21 +377,27 @@ export default function UniversalDownloaderPage() {
                       <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
                         High-Quality MP3
                       </span>
-                    </a>
+                    </button>
                   )}
 
                   {result.thumbnailUrl && (
-                    <a
-                      href={getProxyUrl(result.thumbnailUrl, `thumbnail_${result.id}.jpg`)}
-                      download
-                      className="h-9 px-4 rounded-[2px] text-xs font-medium text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] bg-white dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-between transition"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSecureDownload(
+                          result.thumbnailToken,
+                          result.thumbnailUrl,
+                          `thumbnail_${result.id}.jpg`
+                        )
+                      }
+                      className="w-full h-9 px-4 rounded-[2px] text-xs font-medium text-slate-700 dark:text-[#94A3B8] hover:text-slate-900 dark:hover:text-[#E8EDF5] bg-white dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-between transition"
                     >
                       <div className="flex items-center gap-1.5">
                         <Download className="w-3.5 h-3.5 text-slate-400" />
                         <span>Download High-Res Thumbnail</span>
                       </div>
                       <span className="text-[10px] text-slate-400">Cover JPG</span>
-                    </a>
+                    </button>
                   )}
                 </div>
               </div>
