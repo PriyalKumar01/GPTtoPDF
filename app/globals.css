@@ -42,3 +42,12 @@
     background: #263448;
   }
 }
+
+/* Synchronous pre-hydration login gate: prevents 0ms flash of protected pages on reload */
+html.qs-needs-login #qs-app-shell {
+  display: none !important;
+}
+
+html.qs-needs-login #qs-preboot-wall {
+  display: flex !important;
+}

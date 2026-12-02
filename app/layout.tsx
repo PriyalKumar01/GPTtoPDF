@@ -134,12 +134,30 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var p=window.location.pathname||'/';var pub=['/auth/callback','/terms','/privacy','/data-deletion','/about','/faq'];for(var i=0;i<pub.length;i++){if(p.indexOf(pub[i])===0)return;}var e=localStorage.getItem('qs_user_email')||localStorage.getItem('user_email')||'';var exp=parseInt(localStorage.getItem('qs_auth_expires_at')||'0',10);if(exp&&Date.now()>exp){e='';}if(!e){var m=document.cookie.match(/(?:^|; )qs_auth_session=([^;]*)/);if(m&&m[1]){var parsed=JSON.parse(decodeURIComponent(m[1]));if(parsed&&parsed.email&&(!parsed.expiresAt||Date.now()<=parsed.expiresAt)){e=parsed.email;}}}if(!e){document.documentElement.classList.add('qs-needs-login');}}catch(err){document.documentElement.classList.add('qs-needs-login');}})();`,
+          }}
+        />
       </head>
       <body className="min-h-screen bg-[#EEF2F6] dark:bg-[#090E17] text-slate-900 dark:text-[#F1F5F9] flex flex-col selection:bg-blue-600 selection:text-white transition-colors duration-200">
         <ThemeProvider>
+          <div
+            id="qs-preboot-wall"
+            aria-hidden="true"
+            className="hidden fixed inset-0 z-[9998] flex-col items-center justify-center bg-white dark:bg-[#070B12] p-4"
+          >
+            <img
+              src="/images/qwik-save-banner.png"
+              alt="Qwik Save"
+              className="w-60 sm:w-68 h-auto object-contain select-none mix-blend-multiply dark:mix-blend-normal"
+            />
+          </div>
           <InitialSplashScreen />
           <RealtimeBanGuard />
-          {children}
+          <div id="qs-app-shell" className="flex-1 flex flex-col min-h-screen">
+            {children}
+          </div>
         </ThemeProvider>
       </body>
     </html>

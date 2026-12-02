@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import { AUTH_BROADCAST_CHANNEL, getAuthSession } from '@/lib/auth-session';
 
 const PUBLIC_UNAUTH_ROUTES = [
@@ -19,7 +20,7 @@ export function InitialSplashScreen() {
   const [visible, setVisible] = useState(false);
   const [activeDot, setActiveDot] = useState(0);
 
-  // OAuth states for non-authenticated users
+  // OAuth states
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -30,14 +31,17 @@ export function InitialSplashScreen() {
       pathname?.startsWith(route)
     );
     if (isPublicRoute) {
+      document.documentElement.classList.remove('qs-needs-login');
       setVisible(false);
       return;
     }
 
     const session = getAuthSession();
     if (session?.email) {
+      document.documentElement.classList.remove('qs-needs-login');
       setVisible(false);
     } else {
+      document.documentElement.classList.add('qs-needs-login');
       setVisible(true);
     }
   }, [pathname]);
@@ -45,7 +49,7 @@ export function InitialSplashScreen() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // Handle OAuth error query parameter cleanly (e.g. cancelled Google/GitHub/X consent)
+    // Handle OAuth error query parameter cleanly (e.g. cancelled consent)
     const params = new URLSearchParams(window.location.search);
     const errParam = params.get('error');
     if (errParam) {
@@ -86,7 +90,7 @@ export function InitialSplashScreen() {
 
   useEffect(() => {
     if (!showLoader) return;
-    // Dot cycling wave animation only while loading/redirecting after provider click
+    // Dot cycling wave animation only while redirecting after clicking a provider
     const dotInterval = setInterval(() => {
       setActiveDot((prev) => (prev + 1) % 7);
     }, 160);
@@ -100,7 +104,10 @@ export function InitialSplashScreen() {
       setErrorMessage('');
 
       if (typeof window !== 'undefined') {
-        sessionStorage.setItem('qs_auth_redirect', window.location.pathname + window.location.search);
+        sessionStorage.setItem(
+          'qs_auth_redirect',
+          window.location.pathname + window.location.search
+        );
       }
 
       const res = await fetch(`/api/auth?provider=${provider}`);
@@ -122,22 +129,28 @@ export function InitialSplashScreen() {
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white dark:bg-[#070B12] transition-opacity duration-200 ease-in-out p-4 overflow-y-auto opacity-100"
-      aria-label="Qwik Save Suite Authentication"
+      id="qs-login-screen"
+      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white dark:bg-[#070B12] p-5 overflow-y-auto"
+      aria-label="Qwik Save Authentication"
     >
-      <div className="flex flex-col items-center w-full max-w-sm px-4 text-center my-auto animate-in fade-in zoom-in-95 duration-250">
+      {/* Subtle Ambient Background Glow */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] rounded-full bg-sky-500/5 dark:bg-sky-500/10 blur-3xl" />
+      </div>
+
+      <div className="relative z-10 flex flex-col items-center w-full max-w-md px-4 text-center my-auto animate-in fade-in zoom-in-95 duration-200">
         {/* Seamless Brand Banner */}
-        <div className="relative mb-4 flex flex-col items-center justify-center">
+        <div className="relative mb-3 flex flex-col items-center justify-center">
           <img
             src="/images/qwik-save-banner.png"
             alt="Qwik Save - Save in One Click"
-            className="w-56 sm:w-64 h-auto object-contain select-none mix-blend-multiply dark:mix-blend-normal"
+            className="w-60 sm:w-68 h-auto object-contain select-none mix-blend-multiply dark:mix-blend-normal"
           />
         </div>
 
-        {/* Traveling Wave Loader — ONLY shown after user clicks a Continue button */}
+        {/* Traveling Wave Loader — activates ONLY after user clicks Google, GitHub, or X */}
         {showLoader ? (
-          <>
+          <div className="mb-6">
             <div className="flex items-center justify-center gap-2.5 my-2">
               {[0, 1, 2, 3, 4, 5, 6].map((i) => {
                 const isActive = activeDot === i;
@@ -156,7 +169,7 @@ export function InitialSplashScreen() {
                 );
               })}
             </div>
-            <p className="text-[11px] font-medium tracking-wider text-sky-600 dark:text-sky-400 mb-5 font-mono">
+            <p className="text-[11px] font-medium tracking-wider text-sky-600 dark:text-sky-400 font-mono">
               Connecting to{' '}
               {loadingProvider === 'twitter'
                 ? 'X'
@@ -165,44 +178,43 @@ export function InitialSplashScreen() {
                 : ''}
               ...
             </p>
-          </>
+          </div>
         ) : (
-          <p className="text-[11px] font-medium tracking-wider text-slate-400 dark:text-[#64748B] mb-5 font-mono">
-            Save in One Click
-          </p>
+          <div className="h-4 mb-3" />
         )}
 
-        {/* Clean 3 OAuth Login Options Only */}
-        <div className="w-full bg-slate-50 dark:bg-[#0B111E] border border-slate-200 dark:border-[#1E293B] rounded-2xl p-5 shadow-xl text-left animate-in fade-in duration-300">
-          <div className="text-center mb-4">
-            <h2 className="text-sm font-bold text-slate-800 dark:text-slate-100 tracking-tight">
-              Sign In to Enter
-            </h2>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              100% verified access. Select your login method:
-            </p>
-          </div>
+        {/* Merged Seamless Heading & Circular Provider Row (No Outer Box) */}
+        <div className="w-full flex flex-col items-center">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Welcome on Qwik Save !!
+          </h1>
+          <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 mt-1.5 mb-7">
+            Do Signup/Login with anyone
+          </p>
 
-            {errorMessage && (
-              <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span className="leading-snug">{errorMessage}</span>
-              </div>
-            )}
+          {errorMessage && (
+            <div className="mb-6 w-full max-w-sm p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2 text-left">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="leading-snug">{errorMessage}</span>
+            </div>
+          )}
 
-            {/* 3 OAuth Buttons */}
-            <div className="space-y-2 mb-3">
-              {/* Google */}
-              <button
-                type="button"
-                onClick={() => initiateOAuth('google')}
-                disabled={loadingProvider !== null}
-                className="w-full py-2.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-100 font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2.5 disabled:opacity-50"
-              >
+          {/* Horizontal Large Circular Provider Logos */}
+          <div className="flex items-center justify-center gap-6 sm:gap-8 mb-8">
+            {/* Google */}
+            <button
+              type="button"
+              onClick={() => initiateOAuth('google')}
+              disabled={loadingProvider !== null}
+              aria-label="Continue with Google"
+              title="Continue with Google"
+              className="group flex flex-col items-center gap-2.5 focus:outline-none disabled:opacity-50 cursor-pointer"
+            >
+              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-sky-400 dark:group-hover:border-sky-400 shadow-lg shadow-slate-900/5 dark:shadow-black/40 group-hover:shadow-sky-500/20 group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center">
                 {loadingProvider === 'google' ? (
-                  <div className="w-4 h-4 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-6 h-6 border-[2.5px] border-sky-500 border-t-transparent rounded-full animate-spin" />
                 ) : (
-                  <svg className="w-4 h-4" viewBox="0 0 24 24">
+                  <svg className="w-7 h-7 sm:w-8 sm:h-8" viewBox="0 0 24 24">
                     <path
                       fill="#4285F4"
                       d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
@@ -221,20 +233,26 @@ export function InitialSplashScreen() {
                     />
                   </svg>
                 )}
-                <span>Continue with Google</span>
-              </button>
+              </div>
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
+                Google
+              </span>
+            </button>
 
-              {/* GitHub */}
-              <button
-                type="button"
-                onClick={() => initiateOAuth('github')}
-                disabled={loadingProvider !== null}
-                className="w-full py-2.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-100 font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2.5 disabled:opacity-50"
-              >
+            {/* GitHub */}
+            <button
+              type="button"
+              onClick={() => initiateOAuth('github')}
+              disabled={loadingProvider !== null}
+              aria-label="Continue with GitHub"
+              title="Continue with GitHub"
+              className="group flex flex-col items-center gap-2.5 focus:outline-none disabled:opacity-50 cursor-pointer"
+            >
+              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-slate-400 dark:group-hover:border-slate-400 shadow-lg shadow-slate-900/5 dark:shadow-black/40 group-hover:shadow-slate-500/20 group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white">
                 {loadingProvider === 'github' ? (
-                  <div className="w-4 h-4 border-2 border-slate-500 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
                 ) : (
-                  <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                  <svg className="w-7 h-7 sm:w-8 sm:h-8 fill-current" viewBox="0 0 24 24">
                     <path
                       fillRule="evenodd"
                       clipRule="evenodd"
@@ -242,37 +260,47 @@ export function InitialSplashScreen() {
                     />
                   </svg>
                 )}
-                <span>Continue with GitHub</span>
-              </button>
+              </div>
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
+                GitHub
+              </span>
+            </button>
 
-              {/* X */}
-              <button
-                type="button"
-                onClick={() => initiateOAuth('twitter')}
-                disabled={loadingProvider !== null}
-                className="w-full py-2.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-100 font-semibold text-xs shadow-sm transition-all flex items-center justify-center gap-2.5 disabled:opacity-50"
-              >
+            {/* X */}
+            <button
+              type="button"
+              onClick={() => initiateOAuth('twitter')}
+              disabled={loadingProvider !== null}
+              aria-label="Continue with X"
+              title="Continue with X"
+              className="group flex flex-col items-center gap-2.5 focus:outline-none disabled:opacity-50 cursor-pointer"
+            >
+              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-slate-400 dark:group-hover:border-slate-400 shadow-lg shadow-slate-900/5 dark:shadow-black/40 group-hover:shadow-slate-500/20 group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white">
                 {loadingProvider === 'twitter' ? (
-                  <div className="w-4 h-4 border-2 border-slate-500 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
                 ) : (
-                  <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                  <svg className="w-6 h-6 sm:w-7 sm:h-7 fill-current" viewBox="0 0 24 24">
                     <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
                   </svg>
                 )}
-                <span>Continue with X</span>
-              </button>
-            </div>
-
-            {/* Security Guarantee Note */}
-            <div className="text-center pt-3 border-t border-slate-200 dark:border-slate-800">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-semibold">
-                <CheckCircle2 className="w-3 h-3" />
-                <span>100% Verified Access • Zero Temp Mail</span>
               </div>
-              <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-1">
-                Disposable emails from 17,000+ domains are blocked dynamically.
-              </p>
-            </div>
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
+                X
+              </span>
+            </button>
+          </div>
+
+          <p className="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs leading-relaxed">
+            By continuing, you automatically agree to our{' '}
+            <Link href="/terms" className="text-slate-600 dark:text-slate-300 hover:underline font-medium">
+              Terms &amp; Conditions
+            </Link>{' '}
+            and{' '}
+            <Link href="/privacy" className="text-slate-600 dark:text-slate-300 hover:underline font-medium">
+              Privacy Policy
+            </Link>
+            .
+          </p>
         </div>
       </div>
     </div>
