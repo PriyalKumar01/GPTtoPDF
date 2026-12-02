@@ -130,21 +130,21 @@ export function InitialSplashScreen() {
   return (
     <div
       id="qs-login-screen"
-      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white dark:bg-[#070B12] p-5 overflow-y-auto"
+      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-white text-slate-900 p-5 overflow-y-auto"
       aria-label="Qwik Save Authentication"
     >
-      {/* Subtle Ambient Background Glow */}
+      {/* Subtle Ambient Light Background Glow */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] rounded-full bg-sky-500/5 dark:bg-sky-500/10 blur-3xl" />
+        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] rounded-full bg-sky-500/[0.04] blur-3xl" />
       </div>
 
       <div className="relative z-10 flex flex-col items-center w-full max-w-md px-4 text-center my-auto animate-in fade-in zoom-in-95 duration-200">
-        {/* Seamless Brand Banner */}
+        {/* Seamless Brand Banner blended into White Background */}
         <div className="relative mb-3 flex flex-col items-center justify-center">
           <img
             src="/images/qwik-save-banner.png"
             alt="Qwik Save - Save in One Click"
-            className="w-60 sm:w-68 h-auto object-contain select-none mix-blend-multiply dark:mix-blend-normal"
+            className="w-60 sm:w-64 h-auto object-contain select-none mix-blend-multiply"
           />
         </div>
 
@@ -160,16 +160,16 @@ export function InitialSplashScreen() {
                     key={i}
                     className={`w-2.5 h-2.5 rounded-full transition-all duration-200 ease-out ${
                       isActive
-                        ? 'bg-[#1877F2] scale-125 shadow-[0_0_12px_rgba(24,119,242,0.9)]'
+                        ? 'bg-[#1877F2] scale-125 shadow-[0_0_12px_rgba(24,119,242,0.75)]'
                         : isNear
                         ? 'bg-[#00B4D8] scale-110 opacity-75'
-                        : 'bg-slate-200 dark:bg-slate-800 scale-90 opacity-40'
+                        : 'bg-slate-200 scale-90 opacity-60'
                     }`}
                   />
                 );
               })}
             </div>
-            <p className="text-[11px] font-medium tracking-wider text-sky-600 dark:text-sky-400 font-mono">
+            <p className="text-[11px] font-medium tracking-wider text-sky-600 font-mono">
               Connecting to{' '}
               {loadingProvider === 'twitter'
                 ? 'X'
@@ -180,27 +180,27 @@ export function InitialSplashScreen() {
             </p>
           </div>
         ) : (
-          <div className="h-4 mb-3" />
+          <div className="h-3 mb-2" />
         )}
 
         {/* Merged Seamless Heading & Circular Provider Row (No Outer Box) */}
         <div className="w-full flex flex-col items-center">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
             Welcome on Qwik Save !!
           </h1>
-          <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 mt-1.5 mb-7">
+          <p className="text-xs sm:text-sm font-medium text-slate-500 mt-1.5 mb-7">
             Do Signup/Login with anyone
           </p>
 
           {errorMessage && (
-            <div className="mb-6 w-full max-w-sm p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2 text-left">
+            <div className="mb-6 w-full max-w-sm p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 text-xs flex items-start gap-2 text-left">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span className="leading-snug">{errorMessage}</span>
             </div>
           )}
 
           {/* Horizontal Large Circular Provider Logos */}
-          <div className="flex items-center justify-center gap-6 sm:gap-8 mb-8">
+          <div className="flex items-center justify-center gap-7 sm:gap-9 mb-8">
             {/* Google */}
             <button
               type="button"
@@ -210,7 +210,7 @@ export function InitialSplashScreen() {
               title="Continue with Google"
               className="group flex flex-col items-center gap-2.5 focus:outline-none disabled:opacity-50 cursor-pointer"
             >
-              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-sky-400 dark:group-hover:border-sky-400 shadow-lg shadow-slate-900/5 dark:shadow-black/40 group-hover:shadow-sky-500/20 group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center">
+              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white border border-slate-200 group-hover:border-sky-400 shadow-md shadow-slate-900/5 group-hover:shadow-lg group-hover:shadow-sky-500/15 group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center">
                 {loadingProvider === 'google' ? (
                   <div className="w-6 h-6 border-[2.5px] border-sky-500 border-t-transparent rounded-full animate-spin" />
                 ) : (
@@ -234,7 +234,7 @@ export function InitialSplashScreen() {
                   </svg>
                 )}
               </div>
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
+              <span className="text-xs font-semibold text-slate-600 group-hover:text-slate-900 transition-colors">
                 Google
               </span>
             </button>
@@ -248,9 +248,9 @@ export function InitialSplashScreen() {
               title="Continue with GitHub"
               className="group flex flex-col items-center gap-2.5 focus:outline-none disabled:opacity-50 cursor-pointer"
             >
-              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-slate-400 dark:group-hover:border-slate-400 shadow-lg shadow-slate-900/5 dark:shadow-black/40 group-hover:shadow-slate-500/20 group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white">
+              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white border border-slate-200 group-hover:border-slate-400 shadow-md shadow-slate-900/5 group-hover:shadow-lg group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900">
                 {loadingProvider === 'github' ? (
-                  <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-6 h-6 border-[2.5px] border-slate-600 border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <svg className="w-7 h-7 sm:w-8 sm:h-8 fill-current" viewBox="0 0 24 24">
                     <path
@@ -261,7 +261,7 @@ export function InitialSplashScreen() {
                   </svg>
                 )}
               </div>
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
+              <span className="text-xs font-semibold text-slate-600 group-hover:text-slate-900 transition-colors">
                 GitHub
               </span>
             </button>
@@ -275,28 +275,28 @@ export function InitialSplashScreen() {
               title="Continue with X"
               className="group flex flex-col items-center gap-2.5 focus:outline-none disabled:opacity-50 cursor-pointer"
             >
-              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-slate-400 dark:group-hover:border-slate-400 shadow-lg shadow-slate-900/5 dark:shadow-black/40 group-hover:shadow-slate-500/20 group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white">
+              <div className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white border border-slate-200 group-hover:border-slate-400 shadow-md shadow-slate-900/5 group-hover:shadow-lg group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900">
                 {loadingProvider === 'twitter' ? (
-                  <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-6 h-6 border-[2.5px] border-slate-600 border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <svg className="w-6 h-6 sm:w-7 sm:h-7 fill-current" viewBox="0 0 24 24">
                     <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
                   </svg>
                 )}
               </div>
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
+              <span className="text-xs font-semibold text-slate-600 group-hover:text-slate-900 transition-colors">
                 X
               </span>
             </button>
           </div>
 
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs leading-relaxed">
+          <p className="text-[11px] text-slate-400 max-w-xs leading-relaxed">
             By continuing, you automatically agree to our{' '}
-            <Link href="/terms" className="text-slate-600 dark:text-slate-300 hover:underline font-medium">
+            <Link href="/terms" className="text-slate-600 hover:underline font-medium">
               Terms &amp; Conditions
             </Link>{' '}
             and{' '}
-            <Link href="/privacy" className="text-slate-600 dark:text-slate-300 hover:underline font-medium">
+            <Link href="/privacy" className="text-slate-600 hover:underline font-medium">
               Privacy Policy
             </Link>
             .

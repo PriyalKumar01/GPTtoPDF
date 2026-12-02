@@ -11,18 +11,21 @@ interface ThemeContextType {
 }
 
 const ThemeContext = createContext<ThemeContextType>({
-  theme: 'dark',
+  theme: 'light',
   toggleTheme: () => {},
   setTheme: () => {},
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('dark');
+  const [theme, setThemeState] = useState<Theme>('light');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const saved = localStorage.getItem('gpttopdf_theme') as Theme | null;
-    const initialTheme: Theme = saved === 'light' ? 'light' : 'dark';
+    const hasSession = Boolean(
+      localStorage.getItem('qs_user_email') || localStorage.getItem('user_email')
+    );
+    const initialTheme: Theme = hasSession && saved === 'dark' ? 'dark' : 'light';
     setThemeState(initialTheme);
 
     const root = document.documentElement;

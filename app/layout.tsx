@@ -126,7 +126,7 @@ export default function RootLayout({
   };
 
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="icon" href="/images/app-logo.png" type="image/png" />
         <link rel="apple-touch-icon" href="/images/app-logo.png" />
@@ -136,7 +136,7 @@ export default function RootLayout({
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var p=window.location.pathname||'/';var pub=['/auth/callback','/terms','/privacy','/data-deletion','/about','/faq'];for(var i=0;i<pub.length;i++){if(p.indexOf(pub[i])===0)return;}var e=localStorage.getItem('qs_user_email')||localStorage.getItem('user_email')||'';var exp=parseInt(localStorage.getItem('qs_auth_expires_at')||'0',10);if(exp&&Date.now()>exp){e='';}if(!e){var m=document.cookie.match(/(?:^|; )qs_auth_session=([^;]*)/);if(m&&m[1]){var parsed=JSON.parse(decodeURIComponent(m[1]));if(parsed&&parsed.email&&(!parsed.expiresAt||Date.now()<=parsed.expiresAt)){e=parsed.email;}}}if(!e){document.documentElement.classList.add('qs-needs-login');}}catch(err){document.documentElement.classList.add('qs-needs-login');}})();`,
+            __html: `(function(){try{var p=window.location.pathname||'/';var pub=['/auth/callback','/terms','/privacy','/data-deletion','/about','/faq'];var isPub=false;for(var i=0;i<pub.length;i++){if(p.indexOf(pub[i])===0){isPub=true;break;}}var e=localStorage.getItem('qs_user_email')||localStorage.getItem('user_email')||'';var exp=parseInt(localStorage.getItem('qs_auth_expires_at')||'0',10);if(exp&&Date.now()>exp){e='';}if(!e){var m=document.cookie.match(/(?:^|; )qs_auth_session=([^;]*)/);if(m&&m[1]){var parsed=JSON.parse(decodeURIComponent(m[1]));if(parsed&&parsed.email&&(!parsed.expiresAt||Date.now()<=parsed.expiresAt)){e=parsed.email;}}}var savedTheme=localStorage.getItem('gpttopdf_theme');if(e&&savedTheme==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}if(!isPub&&!e){document.documentElement.classList.add('qs-needs-login');}}catch(err){document.documentElement.classList.remove('dark');document.documentElement.classList.add('qs-needs-login');}})();`,
           }}
         />
       </head>
@@ -145,12 +145,12 @@ export default function RootLayout({
           <div
             id="qs-preboot-wall"
             aria-hidden="true"
-            className="hidden fixed inset-0 z-[9998] flex-col items-center justify-center bg-white dark:bg-[#070B12] p-4"
+            className="hidden fixed inset-0 z-[9998] flex-col items-center justify-center bg-white p-4"
           >
             <img
               src="/images/qwik-save-banner.png"
               alt="Qwik Save"
-              className="w-60 sm:w-68 h-auto object-contain select-none mix-blend-multiply dark:mix-blend-normal"
+              className="w-60 sm:w-64 h-auto object-contain select-none mix-blend-multiply"
             />
           </div>
           <InitialSplashScreen />

@@ -104,7 +104,7 @@ export function AuthModal({
             aria-label="Continue with Google"
             className="group flex flex-col items-center gap-2 focus:outline-none disabled:opacity-50 cursor-pointer"
           >
-            <div className="w-15 h-15 w-16 h-16 rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-sky-400 shadow-lg group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center">
+            <div className="w-16 h-16 rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-sky-400 shadow-lg group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center">
               {loadingProvider === 'google' ? (
                 <div className="w-6 h-6 border-[2.5px] border-sky-500 border-t-transparent rounded-full animate-spin" />
               ) : (
