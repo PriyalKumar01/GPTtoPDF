@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/lib/theme-context';
 import { APP_CONFIG } from '@/lib/config';
 import { InitialSplashScreen } from '@/components/InitialSplashScreen';
 import { RealtimeBanGuard } from '@/components/RealtimeBanGuard';
+import { WaveBackground } from '@/components/WaveBackground';
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_CONFIG.appUrl),
@@ -140,22 +141,25 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="min-h-screen bg-[#EEF2F6] dark:bg-[#090E17] text-slate-900 dark:text-[#F1F5F9] flex flex-col selection:bg-blue-600 selection:text-white transition-colors duration-200">
+      <body className="min-h-screen bg-[#F3F7FC] dark:bg-[#060B16] text-slate-900 dark:text-[#F1F5F9] flex flex-col selection:bg-blue-600 selection:text-white transition-colors duration-200">
         <ThemeProvider>
+          <WaveBackground />
           <div
             id="qs-preboot-wall"
             aria-hidden="true"
-            className="hidden fixed inset-0 z-[9998] flex-col items-center justify-center bg-white p-4"
+            className="hidden fixed inset-0 z-[9998] flex-col items-center justify-center bg-transparent p-4"
           >
-            <img
-              src="/images/qwik-save-banner.png"
-              alt="Qwik Save"
-              className="w-60 sm:w-64 h-auto object-contain select-none mix-blend-multiply"
-            />
+            <div className="w-full max-w-[420px] rounded-[28px] bg-white/65 backdrop-blur-2xl border border-white/80 shadow-[0_24px_64px_rgba(15,23,42,0.12)] px-7 py-12 text-center flex flex-col items-center justify-center">
+              <img
+                src="/images/app-logo.png"
+                alt="Qwik Save"
+                className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-contain select-none mix-blend-multiply"
+              />
+            </div>
           </div>
           <InitialSplashScreen />
           <RealtimeBanGuard />
-          <div id="qs-app-shell" className="flex-1 flex flex-col min-h-screen">
+          <div id="qs-app-shell" className="relative z-10 flex-1 flex flex-col min-h-screen">
             {children}
           </div>
         </ThemeProvider>

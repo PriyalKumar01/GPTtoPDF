@@ -17,8 +17,7 @@ interface AuthModalProps {
 export function AuthModal({
   isOpen,
   onClose,
-  title = 'Welcome on Qwik Save !!',
-  subtitle = 'Do Signup/Login with anyone',
+  subtitle = 'Sign up or log in to continue',
 }: AuthModalProps) {
   const [loadingProvider, setLoadingProvider] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
@@ -60,30 +59,30 @@ export function AuthModal({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[99999] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-md bg-white dark:bg-[#070B12] border border-slate-200 dark:border-slate-800/80 rounded-3xl p-7 sm:p-8 shadow-2xl relative text-slate-900 dark:text-white animate-in fade-in zoom-in-95 duration-200 my-8 text-center">
+    <div className="fixed inset-0 z-[99999] bg-slate-950/50 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+      <div className="w-full max-w-[420px] rounded-[28px] bg-white/85 dark:bg-[#0D1628]/85 backdrop-blur-2xl border border-white/80 dark:border-slate-700/60 shadow-2xl px-7 py-8 sm:px-9 sm:py-9 relative text-slate-900 dark:text-white animate-in fade-in zoom-in-95 duration-200 my-8 text-center">
         {/* Close Button */}
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/70 transition-colors"
           aria-label="Close modal"
         >
           <X className="w-5 h-5" />
         </button>
 
-        {/* Brand Banner */}
-        <div className="flex justify-center mb-4">
+        {/* Centered Emblem */}
+        <div className="flex justify-center mb-3.5">
           <img
-            src="/images/qwik-save-banner.png"
+            src="/images/app-logo.png"
             alt="Qwik Save"
-            className="w-44 h-auto object-contain select-none mix-blend-multiply dark:mix-blend-normal"
+            className="w-16 h-16 object-contain select-none mix-blend-multiply dark:mix-blend-normal dark:rounded-2xl"
           />
         </div>
 
-        <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-          {title}
+        <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          Welcome to <span className="text-[#1D4ED8] dark:text-sky-400">Qwik Save</span>
         </h2>
-        <p className="text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400 mt-1 mb-6">
+        <p className="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 mt-1.5 mb-7">
           {subtitle}
         </p>
 
@@ -94,41 +93,39 @@ export function AuthModal({
           </div>
         )}
 
-        {/* Horizontal Large Circular Provider Logos */}
-        <div className="flex items-center justify-center gap-6 mb-6">
+        {/* Horizontal 3 Circular OAuth Icons */}
+        <div className="flex items-center justify-center gap-5 sm:gap-6 mb-7">
           {/* Google */}
           <button
             type="button"
             onClick={() => initiateOAuth('google')}
             disabled={loadingProvider !== null}
             aria-label="Continue with Google"
-            className="group flex flex-col items-center gap-2 focus:outline-none disabled:opacity-50 cursor-pointer"
+            title="Continue with Google"
+            className="w-16 h-16 rounded-full bg-white dark:bg-[#0E172A] border border-sky-200/80 dark:border-slate-700 shadow-[0_6px_20px_rgba(37,99,235,0.12)] hover:border-blue-400 hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center disabled:opacity-50 cursor-pointer focus:outline-none"
           >
-            <div className="w-16 h-16 rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-sky-400 shadow-lg group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center">
-              {loadingProvider === 'google' ? (
-                <div className="w-6 h-6 border-[2.5px] border-sky-500 border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <svg className="w-7 h-7" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                  />
-                </svg>
-              )}
-            </div>
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Google</span>
+            {loadingProvider === 'google' ? (
+              <div className="w-6 h-6 border-[2.5px] border-sky-500 border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <svg className="w-7 h-7" viewBox="0 0 24 24">
+                <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                />
+              </svg>
+            )}
           </button>
 
           {/* GitHub */}
@@ -137,22 +134,20 @@ export function AuthModal({
             onClick={() => initiateOAuth('github')}
             disabled={loadingProvider !== null}
             aria-label="Continue with GitHub"
-            className="group flex flex-col items-center gap-2 focus:outline-none disabled:opacity-50 cursor-pointer"
+            title="Continue with GitHub"
+            className="w-16 h-16 rounded-full bg-white dark:bg-[#0E172A] border border-sky-200/80 dark:border-slate-700 shadow-[0_6px_20px_rgba(37,99,235,0.12)] hover:border-slate-400 hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white disabled:opacity-50 cursor-pointer focus:outline-none"
           >
-            <div className="w-16 h-16 rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-slate-400 shadow-lg group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white">
-              {loadingProvider === 'github' ? (
-                <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <svg className="w-7 h-7 fill-current" viewBox="0 0 24 24">
-                  <path
-                    fillRule="evenodd"
-                    clipRule="evenodd"
-                    d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
-                  />
-                </svg>
-              )}
-            </div>
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">GitHub</span>
+            {loadingProvider === 'github' ? (
+              <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <svg className="w-7 h-7 fill-current" viewBox="0 0 24 24">
+                <path
+                  fillRule="evenodd"
+                  clipRule="evenodd"
+                  d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
+                />
+              </svg>
+            )}
           </button>
 
           {/* X */}
@@ -161,28 +156,32 @@ export function AuthModal({
             onClick={() => initiateOAuth('twitter')}
             disabled={loadingProvider !== null}
             aria-label="Continue with X"
-            className="group flex flex-col items-center gap-2 focus:outline-none disabled:opacity-50 cursor-pointer"
+            title="Continue with X"
+            className="w-16 h-16 rounded-full bg-white dark:bg-[#0E172A] border border-sky-200/80 dark:border-slate-700 shadow-[0_6px_20px_rgba(37,99,235,0.12)] hover:border-slate-400 hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white disabled:opacity-50 cursor-pointer focus:outline-none"
           >
-            <div className="w-16 h-16 rounded-full bg-white dark:bg-[#0E1626] border border-slate-200 dark:border-slate-700/80 group-hover:border-slate-400 shadow-lg group-hover:scale-105 group-active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white">
-              {loadingProvider === 'twitter' ? (
-                <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
-                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                </svg>
-              )}
-            </div>
-            <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">X</span>
+            {loadingProvider === 'twitter' ? (
+              <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
+            )}
           </button>
         </div>
 
-        <p className="text-[11px] text-slate-400 dark:text-slate-500 leading-relaxed">
+        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed max-w-[270px] mx-auto">
           By continuing, you automatically agree to our{' '}
-          <Link href="/terms" className="text-slate-600 dark:text-slate-300 hover:underline font-medium">
-            Terms &amp; Conditions
+          <Link
+            href="/terms"
+            className="text-slate-800 dark:text-slate-200 underline underline-offset-2 hover:text-blue-700 dark:hover:text-sky-400 font-medium"
+          >
+            Terms of Service
           </Link>{' '}
           and{' '}
-          <Link href="/privacy" className="text-slate-600 dark:text-slate-300 hover:underline font-medium">
+          <Link
+            href="/privacy"
+            className="text-slate-800 dark:text-slate-200 underline underline-offset-2 hover:text-blue-700 dark:hover:text-sky-400 font-medium"
+          >
             Privacy Policy
           </Link>
           .

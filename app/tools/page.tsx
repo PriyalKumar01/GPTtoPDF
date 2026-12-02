@@ -61,12 +61,12 @@ export default function ToolsHubPage() {
   const tools = APP_CONFIG.tools;
 
   return (
-    <div className="flex-1 flex flex-col min-h-screen bg-slate-50 dark:bg-[#090D14] text-slate-900 dark:text-[#E8EDF5] transition-colors duration-200">
+    <div className="flex-1 flex flex-col min-h-screen bg-transparent text-slate-900 dark:text-[#E8EDF5] transition-colors duration-200">
       <Navbar />
 
       <main className="flex-1">
-        {/* Compact Hero Section - Ensures Cards are visible on first screen */}
-        <section className="relative overflow-hidden pt-8 pb-7 border-b border-slate-200 dark:border-[#263448] bg-white dark:bg-[#0D1524]">
+        {/* Compact Hero Section - Translucent over Wave Background */}
+        <section className="relative overflow-hidden pt-8 pb-7 border-b border-white/60 dark:border-slate-800/70 bg-white/55 dark:bg-[#0B1220]/55 backdrop-blur-md">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-[2px] text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 mb-3">
               <Zap className="w-3.5 h-3.5" />
@@ -115,7 +115,7 @@ export default function ToolsHubPage() {
               return (
                 <div
                   key={tool.id}
-                  className="group relative p-6 rounded-[3px] bg-white dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] hover:border-emerald-500/50 hover:bg-emerald-50/50 dark:hover:bg-[#122428]/50 shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between hover:scale-[1.01]"
+                  className="group relative p-6 rounded-xl bg-white/75 dark:bg-[#0F172A]/75 backdrop-blur-md border border-white/80 dark:border-slate-700/60 hover:border-blue-400/60 dark:hover:border-sky-400/50 hover:bg-white/90 dark:hover:bg-[#131F36]/90 shadow-sm hover:shadow-lg transition-all duration-200 flex flex-col justify-between hover:scale-[1.01]"
                 >
                   <div>
                     {/* Top row: Icon box & Badge */}
@@ -178,22 +178,22 @@ export default function ToolsHubPage() {
         />
 
         {/* Quick Metrics Bar - Moved to Bottom of Page as requested */}
-        <section className="py-8 bg-white dark:bg-[#0D1524] border-t border-slate-200 dark:border-[#263448]">
+        <section className="py-8 bg-white/55 dark:bg-[#0B1220]/55 backdrop-blur-md border-t border-white/60 dark:border-slate-800/70">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 text-center">
-              <div className="p-3 bg-slate-50 dark:bg-[#111A29] rounded-[2px] border border-slate-200 dark:border-[#263448]">
+              <div className="p-3 bg-white/75 dark:bg-[#111A29]/75 backdrop-blur-sm rounded-lg border border-white/80 dark:border-slate-700/60">
                 <p className="text-xl font-black text-slate-900 dark:text-white">100% Free</p>
                 <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">No Subscriptions</p>
               </div>
-              <div className="p-3 bg-slate-50 dark:bg-[#111A29] rounded-[2px] border border-slate-200 dark:border-[#263448]">
+              <div className="p-3 bg-white/75 dark:bg-[#111A29]/75 backdrop-blur-sm rounded-lg border border-white/80 dark:border-slate-700/60">
                 <p className="text-xl font-black text-slate-900 dark:text-white">4.7 / 5.0 ⭐</p>
                 <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">2,000+ Active Users</p>
               </div>
-              <div className="p-3 bg-slate-50 dark:bg-[#111A29] rounded-[2px] border border-slate-200 dark:border-[#263448]">
+              <div className="p-3 bg-white/75 dark:bg-[#111A29]/75 backdrop-blur-sm rounded-lg border border-white/80 dark:border-slate-700/60">
                 <p className="text-xl font-black text-slate-900 dark:text-white">5,000+</p>
                 <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">College Students</p>
               </div>
-              <div className="p-3 bg-slate-50 dark:bg-[#111A29] rounded-[2px] border border-slate-200 dark:border-[#263448]">
+              <div className="p-3 bg-white/75 dark:bg-[#111A29]/75 backdrop-blur-sm rounded-lg border border-white/80 dark:border-slate-700/60">
                 <p className="text-xl font-black text-slate-900 dark:text-white">100% Private</p>
                 <p className="text-[11px] text-slate-500 dark:text-[#94A3B8] mt-0.5">Client-Side Safe</p>
               </div>
