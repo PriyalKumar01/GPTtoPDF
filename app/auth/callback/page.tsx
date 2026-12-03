@@ -178,33 +178,6 @@ function AuthCallbackContent() {
                 {userData?.email}
               </p>
             </div>
-
-            <div className="bg-sky-50/80 rounded-xl py-3 px-4 border border-sky-200/70 text-xs font-medium text-sky-800 flex items-center justify-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>
-                {isAndroidApp
-                  ? 'Verified! Opening Qwik Save app...'
-                  : 'Verified! Entering Qwik Save...'}
-              </span>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <a
-                href="/"
-                className="block w-full py-3 px-4 bg-[#1D4ED8] hover:bg-blue-700 text-white font-bold rounded-xl shadow-md shadow-blue-600/20 transition-all text-sm"
-              >
-                Continue to Qwik Save →
-              </a>
-
-              {deepLinkUrl && (
-                <a
-                  href={deepLinkUrl}
-                  className="block w-full py-2.5 px-4 bg-white/80 hover:bg-white text-slate-700 font-semibold rounded-xl text-xs transition-all border border-slate-200"
-                >
-                  Open in Qwik Save Android App
-                </a>
-              )}
-            </div>
           </div>
         )}
 
