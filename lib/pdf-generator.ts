@@ -46,19 +46,92 @@ export class NotesPdfGenerator {
   private getScale() {
     switch (this.options.fontSize) {
       case 'small':
-        return { body: 8.2, h1: 12, h2: 10, h3: 9, lineH: 3.3, gap: 1.6, caption: 7.0 };
+        return { body: 8.0, h1: 11.5, h2: 9.8, h3: 8.8, lineH: 3.1, gap: 1.2, caption: 6.8 };
       case 'large':
-        return { body: 10.5, h1: 15, h2: 12.5, h3: 11, lineH: 4.2, gap: 2.4, caption: 8.0 };
+        return { body: 10.2, h1: 14.5, h2: 12, h3: 10.5, lineH: 4.0, gap: 2.0, caption: 7.8 };
       case 'medium':
       default:
-        return { body: 9, h1: 13.5, h2: 11, h3: 9.5, lineH: 3.6, gap: 2.0, caption: 7.5 };
+        return { body: 8.8, h1: 13, h2: 10.5, h3: 9.2, lineH: 3.4, gap: 1.5, caption: 7.2 };
     }
   }
 
   private checkBreak(needed: number) {
     if (this.currentY + needed > this.pageHeight - this.marginBottom) {
       this.doc.addPage();
-      this.currentY = this.options.partnerBadgeScope === 'all-pages' ? 22 : this.marginTop;
+      this.currentY = this.options.partnerBadgeScope === 'all-pages' ? 23.5 : this.marginTop;
+    }
+  }
+
+  private detectImageFormat(dataUrl: string): 'PNG' | 'JPEG' | 'WEBP' {
+    const lower = dataUrl.slice(0, 40).toLowerCase();
+    if (lower.includes('image/png')) return 'PNG';
+    if (lower.includes('image/webp')) return 'WEBP';
+    return 'JPEG';
+  }
+
+  /**
+   * Renders the polished College Study partner badge with logo & tagline ("Your Study Hub")
+   */
+  private drawCollegeStudyBadge(x: number, y: number, compact = false) {
+    try {
+      const badgeW = compact ? 47 : 51;
+      const badgeH = compact ? 10.6 : 13.0;
+
+      // Frosted subtle header pill with left blue academic accent
+      this.doc.setFillColor(248, 250, 252);
+      this.doc.setDrawColor(203, 213, 225);
+      this.doc.setLineWidth(0.22);
+      this.doc.roundedRect(x, y, badgeW, badgeH, 1.4, 1.4, 'FD');
+
+      this.doc.setFillColor(37, 99, 235);
+      this.doc.rect(x, y + 1.2, 1.1, badgeH - 2.4, 'F');
+
+      const logoSize = compact ? 7.8 : 9.6;
+      const logoY = y + (badgeH - logoSize) / 2;
+      this.doc.addImage(
+        COLLEGE_STUDY_LOGO_B64,
+        'JPEG',
+        x + 2.2,
+        logoY,
+        logoSize,
+        logoSize
+      );
+
+      const textX = x + 2.2 + logoSize + 2.0;
+      if (!compact) {
+        this.doc.setFont('helvetica', 'bold');
+        this.doc.setFontSize(5.0);
+        this.doc.setTextColor(37, 99, 235);
+        this.doc.text('ACADEMIC PARTNER', textX, y + 3.8);
+
+        this.doc.setFont('helvetica', 'bold');
+        this.doc.setFontSize(7.8);
+        this.doc.setTextColor(15, 23, 42);
+        this.doc.text(APP_CONFIG.partner.name, textX, y + 7.6);
+
+        this.doc.setFont('helvetica', 'normal');
+        this.doc.setFontSize(5.6);
+        this.doc.setTextColor(100, 116, 139);
+        this.doc.text(APP_CONFIG.partner.tagline, textX, y + 10.8);
+      } else {
+        this.doc.setFont('helvetica', 'bold');
+        this.doc.setFontSize(7.2);
+        this.doc.setTextColor(15, 23, 42);
+        this.doc.text(APP_CONFIG.partner.name, textX, y + 4.8);
+
+        this.doc.setFont('helvetica', 'normal');
+        this.doc.setFontSize(5.4);
+        this.doc.setTextColor(100, 116, 139);
+        this.doc.text(APP_CONFIG.partner.tagline, textX, y + 8.3);
+      }
+
+      if ((this.doc as any).link) {
+        (this.doc as any).link(x, y, badgeW, badgeH, {
+          url: APP_CONFIG.partner.url,
+        });
+      }
+    } catch {
+      // Continue gracefully if image rendering fails
     }
   }
 
@@ -87,123 +160,168 @@ export class NotesPdfGenerator {
   }
 
   /**
-   * Document Title & Metadata Header with College Study Partner Badge
+   * Document Title & Metadata Header with Polished College Study Partner Badge
    */
   private renderHeader() {
     if (!this.options.includeTitle) return;
 
     const scale = this.getScale();
-    const badgeW = 42;
-    const badgeH = 13.5;
+    const badgeW = 51;
+    const badgeH = 13.0;
     const badgeX = this.pageWidth - this.marginX - badgeW;
     const badgeY = this.marginTop - 1;
 
-    // 1. College Study Partner Badge on Right Top
-    try {
-      // Container Card
-      this.doc.setFillColor(248, 250, 252);
-      this.doc.setDrawColor(226, 232, 240);
-      this.doc.setLineWidth(0.2);
-      this.doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1, 1, 'FD');
-
-      // Official College Study Logo
-      const logoSize = 10.5;
-      this.doc.addImage(
-        COLLEGE_STUDY_LOGO_B64,
-        'JPEG',
-        badgeX + 1.5,
-        badgeY + 1.5,
-        logoSize,
-        logoSize
-      );
-
-      // Badge Text Lines (Clean, clickable brand without raw URL text)
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setFontSize(5.5);
-      this.doc.setTextColor(100, 116, 139);
-      this.doc.text('POWERED BY', badgeX + 13.5, badgeY + 4.8);
-
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setFontSize(7.6);
-      this.doc.setTextColor(15, 23, 42);
-      this.doc.textWithLink('College Study', badgeX + 13.5, badgeY + 9.5, {
-        url: APP_CONFIG.partner.url,
-      });
-
-      // Clickable hotspot over the whole badge
-      if ((this.doc as any).link) {
-        (this.doc as any).link(badgeX, badgeY, badgeW, badgeH, {
-          url: APP_CONFIG.partner.url,
-        });
-      }
-    } catch {
-      // Continue gracefully if image rendering fails
-    }
+    // 1. Polished College Study Partner Badge with Logo & Tagline on Right Top
+    this.drawCollegeStudyBadge(badgeX, badgeY, false);
 
     // 2. Document Title (wrapped so it never overlaps the right-side partner badge)
     const titleWidth = this.contentWidth - badgeW - 6;
     this.doc.setFont(this.baseFont, 'bold');
-    this.doc.setFontSize(scale.h1 + 1.5);
-    this.doc.setTextColor(15, 23, 42); // slate 900
+    this.doc.setFontSize(scale.h1 + 1.0);
+    this.doc.setTextColor(15, 23, 42);
     const titleLines = this.doc.splitTextToSize(this.conversation.title, titleWidth);
     this.doc.text(titleLines, this.marginX, this.currentY + 2.5);
-    this.currentY += titleLines.length * 4.8 + 2;
+    this.currentY += titleLines.length * 4.5 + 1.8;
 
     // 3. Subtitle / Export Metadata
     if (this.options.includeDate) {
       this.doc.setFont(this.baseFont, 'normal');
-      this.doc.setFontSize(7.5);
-      this.doc.setTextColor(100, 116, 139); // slate 500
-      const dateStr = new Date(this.conversation.createdAt || Date.now()).toISOString();
-      const metaText = `Generated: ${dateStr} • Typeset for Academic Review`;
+      this.doc.setFontSize(7.2);
+      this.doc.setTextColor(100, 116, 139);
+      const dateStr = new Date(this.conversation.createdAt || Date.now()).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+      const metaText = `${dateStr} • Typeset for Academic Study`;
       this.doc.text(metaText, this.marginX, this.currentY);
-      this.currentY += 4;
+      this.currentY += 3.2;
     }
 
     // Clear badge height
-    this.currentY = Math.max(this.currentY, badgeY + badgeH + 3.5);
+    this.currentY = Math.max(this.currentY, badgeY + badgeH + 2.5);
 
     // 4. Header Divider Line
     this.doc.setDrawColor(226, 232, 240);
     this.doc.setLineWidth(0.2);
     this.doc.line(this.marginX, this.currentY, this.marginX + this.contentWidth, this.currentY);
-    this.currentY += 4.5;
+    this.currentY += 3.5;
   }
 
   /**
-   * Academic Question / Topic Heading (Strictly eliminates conversational 'USER' speech bubbles)
+   * Helper to render 1 or 2 images cleanly (packs pairs side-by-side to save page space)
+   */
+  private renderImageGroup(items: Array<{ alt: string; src: string }>) {
+    if (items.length === 0) return;
+    const scale = this.getScale();
+
+    let idx = 0;
+    while (idx < items.length) {
+      const pair = items.slice(idx, idx + 2);
+      const isPair = pair.length === 2;
+      const colGap = 5;
+      const slotMaxW = isPair ? (this.contentWidth - colGap) / 2 : Math.min(125, this.contentWidth - 8);
+      const maxH = isPair ? 48 : 54;
+
+      const measured: Array<{
+        item: { alt: string; src: string };
+        w: number;
+        h: number;
+        fmt: 'PNG' | 'JPEG' | 'WEBP';
+      }> = [];
+
+      for (const it of pair) {
+        try {
+          const props = this.doc.getImageProperties(it.src);
+          const aspect = props.width && props.height ? props.width / props.height : 1.5;
+          let w = slotMaxW;
+          let h = w / aspect;
+          if (h > maxH) {
+            h = maxH;
+            w = h * aspect;
+          }
+          measured.push({ item: it, w, h, fmt: this.detectImageFormat(it.src) });
+        } catch {
+          measured.push({ item: it, w: 0, h: 0, fmt: 'JPEG' });
+        }
+      }
+
+      const rowH = Math.max(...measured.map((m) => m.h), 10);
+      this.checkBreak(rowH + 6);
+
+      measured.forEach((m, pIdx) => {
+        if (m.w <= 0 || m.h <= 0) return;
+        const slotX = isPair
+          ? this.marginX + pIdx * (slotMaxW + colGap) + (slotMaxW - m.w) / 2
+          : this.marginX + (this.contentWidth - m.w) / 2;
+
+        try {
+          this.doc.setFillColor(255, 255, 255);
+          this.doc.setDrawColor(226, 232, 240);
+          this.doc.setLineWidth(0.25);
+          this.doc.roundedRect(slotX - 0.8, this.currentY - 0.4, m.w + 1.6, m.h + 0.8, 1, 1, 'FD');
+          this.doc.addImage(m.item.src, m.fmt, slotX, this.currentY, m.w, m.h);
+        } catch {
+          this.doc.setFont(this.baseFont, 'italic');
+          this.doc.setFontSize(scale.caption);
+          this.doc.setTextColor(100, 116, 139);
+          this.doc.text(`[Image: ${this.cleanText(m.item.alt)}]`, slotX, this.currentY + 5);
+        }
+      });
+
+      this.currentY += rowH + 3.0;
+      idx += pair.length;
+    }
+  }
+
+  /**
+   * Academic Question / Topic Heading (also renders user-attached images cleanly)
    */
   private renderUserBox(content: string, authorName?: string) {
     if (!this.options.includeUserMessages) return;
 
+    const attachedImgs: Array<{ alt: string; src: string }> = [];
+    const textWithoutImgs = content
+      .replace(/!\[([^\]]*)\]\s*\(([^)]+)\)/gi, (match, alt, src) => {
+        const cleanSrc = String(src || '').replace(/[\r\n\s]+/g, '').trim();
+        if (cleanSrc.startsWith('data:image/') || cleanSrc.startsWith('http')) {
+          attachedImgs.push({ alt: alt || 'Attachment', src: cleanSrc });
+          return '';
+        }
+        return match;
+      })
+      .trim();
+
     const scale = this.getScale();
-    const cleanPrompt = this.cleanText(content);
+    const cleanPrompt = this.cleanText(textWithoutImgs);
 
-    // Render bold academic question / topic heading matching Assignment solutions / Gemini Docs export
-    this.doc.setFont(this.baseFont, 'bold');
-    this.doc.setFontSize(scale.h3);
-    const lines = this.doc.splitTextToSize(cleanPrompt, this.contentWidth - 10);
-    const boxHeight = lines.length * (scale.lineH + 0.6) + 7;
+    if (cleanPrompt) {
+      this.doc.setFont(this.baseFont, 'bold');
+      this.doc.setFontSize(scale.h3);
+      const lines = this.doc.splitTextToSize(cleanPrompt, this.contentWidth - 9);
+      const boxHeight = lines.length * (scale.lineH + 0.35) + 4.8;
 
-    this.checkBreak(boxHeight + 4);
+      this.checkBreak(boxHeight + 2.5);
 
-    // Clean academic topic highlight container with bold primary accent bar
-    this.doc.setFillColor(248, 250, 252); // slate 50
-    this.doc.setDrawColor(226, 232, 240); // slate 200
-    this.doc.setLineWidth(0.25);
-    this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, boxHeight, 1.2, 1.2, 'FD');
+      this.doc.setFillColor(248, 250, 252);
+      this.doc.setDrawColor(226, 232, 240);
+      this.doc.setLineWidth(0.25);
+      this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, boxHeight, 1.2, 1.2, 'FD');
 
-    // Solid primary accent indicator bar on left edge
-    this.doc.setFillColor(37, 99, 235); // #2563EB
-    this.doc.rect(this.marginX, this.currentY, 2.5, boxHeight, 'F');
+      this.doc.setFillColor(37, 99, 235);
+      this.doc.rect(this.marginX, this.currentY, 2.2, boxHeight, 'F');
 
-    // Render bold question/topic heading in deep slate-900 (No 'USER' label!)
-    this.doc.setFont(this.baseFont, 'bold');
-    this.doc.setFontSize(scale.h3);
-    this.doc.setTextColor(15, 23, 42);
-    this.doc.text(lines, this.marginX + 6, this.currentY + 5.5);
+      this.doc.setFont(this.baseFont, 'bold');
+      this.doc.setFontSize(scale.h3);
+      this.doc.setTextColor(15, 23, 42);
+      this.doc.text(lines, this.marginX + 5.5, this.currentY + 4.5);
 
-    this.currentY += boxHeight + 4.5;
+      this.currentY += boxHeight + 2.8;
+    }
+
+    if (attachedImgs.length > 0) {
+      this.renderImageGroup(attachedImgs);
+    }
   }
 
   /**
@@ -249,9 +367,12 @@ export class NotesPdfGenerator {
       const line = rawLines[i];
       const trimmed = line.trim();
 
-      // Skip empty lines or pure raw base64 leftover artifacts (>= 16 chars of base64 charset without spaces)
+      // Skip empty lines or pure raw base64 leftover artifacts (never skip our internal image tokens)
       if (
-        (trimmed.length >= 16 && /^[A-Za-z0-9+/=_\-]+$/.test(trimmed) && !trimmed.includes(' ')) ||
+        (!trimmed.startsWith('__IMG_DIAGRAM_TOKEN_') &&
+          trimmed.length >= 24 &&
+          /^[A-Za-z0-9+/=]+$/.test(trimmed) &&
+          !trimmed.includes(' ')) ||
         trimmed.startsWith('![Diagram:') ||
         trimmed.startsWith('data:image') ||
         (trimmed.startsWith('![') && trimmed.includes('data:image/'))
@@ -334,142 +455,224 @@ export class NotesPdfGenerator {
 
           this.doc.setTextColor(30, 41, 59);
           this.doc.text(splitCode, this.marginX + 3, this.currentY + 3.5);
-          this.currentY += boxH + 3;
+          this.currentY += boxH + 2.0;
         }
         continue;
       }
 
-      // 2b. Markdown Images & Diagrams (via Token or Direct Match)
-      const tokenMatch = trimmed.match(/^__IMG_DIAGRAM_TOKEN_(\d+)__$/);
-      if (tokenMatch || trimmed.startsWith('![') || trimmed.includes('data:image/')) {
-        const tokenItem = tokenMatch ? imgTokenMap.get(trimmed) : null;
-        let altText = tokenItem ? tokenItem.alt : 'Diagram';
-        let imgData = tokenItem ? tokenItem.src : '';
+      // 2b. Markdown Images & Diagrams (collect consecutive images & pack side-by-side)
+      const isImageLine = (t: string) =>
+        /^__IMG_DIAGRAM_TOKEN_(\d+)__$/.test(t) ||
+        /^!\[(.*?)\]\s*\((data:image\/[^;]+;base64,[^)]+|https?:\/\/[^)]+)\)$/i.test(t);
 
-        if (!imgData) {
-          const directMatch = trimmed.match(/^!\[(.*?)\]\s*\((data:image\/[^;]+;base64,[^)]+|https?:\/\/[^)]+)\)$/i);
-          if (directMatch) {
-            altText = directMatch[1] || 'Diagram';
-            imgData = directMatch[2];
+      if (isImageLine(trimmed)) {
+        const imgBatch: Array<{ alt: string; src: string }> = [];
+        while (i < rawLines.length) {
+          const cur = rawLines[i].trim();
+          if (cur === '') {
+            // Look ahead past blank lines for another consecutive image
+            let nextIdx = i + 1;
+            while (nextIdx < rawLines.length && rawLines[nextIdx].trim() === '') nextIdx++;
+            if (nextIdx < rawLines.length && isImageLine(rawLines[nextIdx].trim())) {
+              i = nextIdx;
+              continue;
+            }
+            break;
           }
+          const tMatch = cur.match(/^__IMG_DIAGRAM_TOKEN_(\d+)__$/);
+          if (tMatch) {
+            const tokenItem = imgTokenMap.get(cur);
+            if (tokenItem?.src) imgBatch.push(tokenItem);
+            i++;
+            continue;
+          }
+          const dMatch = cur.match(/^!\[(.*?)\]\s*\((data:image\/[^;]+;base64,[^)]+|https?:\/\/[^)]+)\)$/i);
+          if (dMatch) {
+            imgBatch.push({ alt: dMatch[1] || 'Diagram', src: dMatch[2] });
+            i++;
+            continue;
+          }
+          break;
         }
 
-        if (imgData) {
-          try {
-            const imgProps = this.doc.getImageProperties(imgData);
-            const aspect =
-              imgProps.width && imgProps.height
-                ? imgProps.width / imgProps.height
-                : 1.6;
-            const maxW = Math.min(125, this.contentWidth - 10);
-            const maxH = 55;
-            let w = maxW;
-            let h = w / aspect;
-            if (h > maxH) {
-              h = maxH;
-              w = h * aspect;
-            }
-
-            this.checkBreak(h + 12);
-            const imgX = this.marginX + (this.contentWidth - w) / 2;
-
-            // Light card background with subtle border
-            this.doc.setFillColor(255, 255, 255);
-            this.doc.setDrawColor(226, 232, 240);
-            this.doc.setLineWidth(0.25);
-            this.doc.roundedRect(imgX - 1, this.currentY - 0.5, w + 2, h + 1, 1, 1, 'FD');
-
-            // Embed diagram image
-            this.doc.addImage(imgData, 'JPEG', imgX, this.currentY, w, h);
-            this.currentY += h + 3;
-
-            // Caption centered below diagram (suppress redundant internal logo tags)
-            const cleanCap = this.cleanText(altText).replace(/\s+logo\b/gi, '').trim();
-            if (cleanCap && cleanCap.length > 2 && !cleanCap.toLowerCase().startsWith('logo')) {
-              this.doc.setFont(this.baseFont, 'normal');
-              this.doc.setFontSize(scale.caption);
-              this.doc.setTextColor(100, 116, 139);
-              const capLines = this.doc.splitTextToSize(cleanCap, this.contentWidth - 20);
-              this.doc.text(capLines, this.marginX + this.contentWidth / 2, this.currentY, {
-                align: 'center',
-              });
-              this.currentY += capLines.length * 3 + 2;
-            }
-            this.currentY += 2;
-          } catch {
-            // Graceful fallback to styled diagram box if image data fails to decode
-            this.checkBreak(10);
-            this.doc.setFillColor(248, 250, 252);
-            this.doc.setDrawColor(203, 213, 225);
-            this.doc.setLineWidth(0.2);
-            this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, 8, 1, 1, 'FD');
-            this.doc.setFont(this.baseFont, 'italic');
-            this.doc.setFontSize(scale.caption);
-            this.doc.setTextColor(100, 116, 139);
-            this.doc.text(`[Diagram: ${this.cleanText(altText)}]`, this.marginX + 4, this.currentY + 5.5);
-            this.currentY += 11;
-          }
-        } else {
-          // If alt text exists but no valid data URL, render clean diagram placeholder
-          const altMatch = trimmed.match(/^!\[(.*?)\]/);
-          if (altMatch && altMatch[1]) {
-            altText = altMatch[1];
-          }
-          this.checkBreak(10);
-          this.doc.setFillColor(248, 250, 252);
-          this.doc.setDrawColor(203, 213, 225);
-          this.doc.setLineWidth(0.2);
-          this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, 8, 1, 1, 'FD');
-          this.doc.setFont(this.baseFont, 'italic');
-          this.doc.setFontSize(scale.caption);
-          this.doc.setTextColor(100, 116, 139);
-          this.doc.text(`[Diagram: ${this.cleanText(altText)}]`, this.marginX + 4, this.currentY + 5.5);
-          this.currentY += 11;
+        if (imgBatch.length > 0) {
+          this.renderImageGroup(imgBatch);
         }
-
-        i++;
         continue;
       }
 
-      // 3. Headings
+      // 3. Headings (pack consecutive short subheadings + optional 1-line summary into 2 columns)
       if (line.startsWith('# ')) {
-        this.checkBreak(11);
-        this.currentY += 2;
+        this.checkBreak(9);
+        this.currentY += 1.4;
         this.doc.setFont(this.baseFont, 'bold');
         this.doc.setFontSize(scale.h1);
         this.doc.setTextColor(15, 23, 42);
         const text = this.cleanText(line.slice(2));
         const hLines = this.doc.splitTextToSize(text, this.contentWidth);
         this.doc.text(hLines, this.marginX, this.currentY);
-        this.currentY += hLines.length * 4.6 + 2.2;
+        this.currentY += hLines.length * 4.2 + 1.6;
         i++;
         continue;
       }
 
-      if (line.startsWith('## ')) {
-        this.checkBreak(9);
-        this.currentY += 1.8;
-        this.doc.setFont(this.baseFont, 'bold');
-        this.doc.setFontSize(scale.h2);
-        this.doc.setTextColor(15, 23, 42);
-        const text = this.cleanText(line.slice(3));
-        const hLines = this.doc.splitTextToSize(text, this.contentWidth);
-        this.doc.text(hLines, this.marginX, this.currentY);
-        this.currentY += hLines.length * 4.0 + 1.8;
-        i++;
-        continue;
-      }
+      if (line.startsWith('## ') || line.startsWith('### ')) {
+        const headingLevel = line.startsWith('## ') ? 2 : 3;
+        const parseShortHeadingBlock = (startIdx: number): {
+          title: string;
+          sub: string;
+          nextIdx: number;
+          level: number;
+        } | null => {
+          const cur = rawLines[startIdx]?.trim() || '';
+          const match = cur.match(/^(#{2,3})\s+(.*)$/);
+          if (!match) return null;
+          const title = this.cleanText(match[2]);
+          if (title.length > 42) return null;
+          let k = startIdx + 1;
+          while (k < rawLines.length && rawLines[k].trim() === '') k++;
+          const nextTrim = k < rawLines.length ? rawLines[k].trim() : '';
+          // Next line is another heading immediately -> short heading-only card
+          if (/^#{2,3}\s+/.test(nextTrim)) {
+            return { title, sub: '', nextIdx: k, level: match[1].length };
+          }
+          // Check if single short plain/bullet line follows, and right after it is another heading
+          if (
+            nextTrim &&
+            nextTrim.length <= 48 &&
+            !nextTrim.startsWith('```') &&
+            !nextTrim.startsWith('|') &&
+            !/^__IMG_DIAGRAM_TOKEN_/.test(nextTrim) &&
+            !nextTrim.startsWith('![')
+          ) {
+            let after = k + 1;
+            while (after < rawLines.length && rawLines[after].trim() === '') after++;
+            if (after < rawLines.length && /^#{2,3}\s+/.test(rawLines[after].trim())) {
+              return {
+                title,
+                sub: this.cleanText(nextTrim.replace(/^[-*]\s+/, '')),
+                nextIdx: after,
+                level: match[1].length,
+              };
+            }
+          }
+          return null;
+        };
 
-      if (line.startsWith('### ')) {
-        this.checkBreak(8);
-        this.currentY += 1.5;
-        this.doc.setFont(this.baseFont, 'bold');
-        this.doc.setFontSize(scale.h3);
-        this.doc.setTextColor(15, 23, 42);
-        const text = this.cleanText(line.slice(4));
-        const hLines = this.doc.splitTextToSize(text, this.contentWidth);
-        this.doc.text(hLines, this.marginX, this.currentY);
-        this.currentY += hLines.length * 3.6 + 1.5;
+        const blocks: Array<{ title: string; sub: string; level: number }> = [];
+        let scan = i;
+        while (scan < rawLines.length && blocks.length < 16) {
+          const parsed = parseShortHeadingBlock(scan);
+          if (!parsed) break;
+          blocks.push({ title: parsed.title, sub: parsed.sub, level: parsed.level });
+          scan = parsed.nextIdx;
+        }
+        // Check trailing heading of the short sequence
+        if (blocks.length >= 1 && scan < rawLines.length) {
+          const tailMatch = rawLines[scan].trim().match(/^(#{2,3})\s+(.*)$/);
+          if (tailMatch && this.cleanText(tailMatch[2]).length <= 42) {
+            let k = scan + 1;
+            while (k < rawLines.length && rawLines[k].trim() === '') k++;
+            const nt = k < rawLines.length ? rawLines[k].trim() : '';
+            if (!nt || /^#{1,3}\s+/.test(nt) || nt === '---') {
+              blocks.push({ title: this.cleanText(tailMatch[2]), sub: '', level: tailMatch[1].length });
+              scan = k;
+            } else if (
+              nt.length <= 48 &&
+              !nt.startsWith('```') &&
+              !nt.startsWith('|') &&
+              !/^__IMG_DIAGRAM_TOKEN_/.test(nt) &&
+              !nt.startsWith('![')
+            ) {
+              let after = k + 1;
+              while (after < rawLines.length && rawLines[after].trim() === '') after++;
+              const afterT = after < rawLines.length ? rawLines[after].trim() : '';
+              if (!afterT || /^#{1,3}\s+/.test(afterT) || afterT === '---') {
+                blocks.push({
+                  title: this.cleanText(tailMatch[2]),
+                  sub: this.cleanText(nt.replace(/^[-*]\s+/, '')),
+                  level: tailMatch[1].length,
+                });
+                scan = after;
+              }
+            }
+          }
+        }
+
+        if (blocks.length >= 2) {
+          const colGap = 5;
+          const colW = (this.contentWidth - colGap) / 2;
+          for (let b = 0; b < blocks.length; b += 2) {
+            const left = blocks[b];
+            const right = blocks[b + 1];
+            const measureCard = (blk?: { title: string; sub: string; level: number }) => {
+              if (!blk) return { tLines: [] as string[], sLines: [] as string[], h: 0 };
+              this.doc.setFont(this.baseFont, 'bold');
+              this.doc.setFontSize(blk.level === 2 ? scale.h2 : scale.h3);
+              const tLines = this.doc.splitTextToSize(blk.title, colW - 4);
+              this.doc.setFont(this.baseFont, 'normal');
+              this.doc.setFontSize(scale.body - 0.3);
+              const sLines = blk.sub ? this.doc.splitTextToSize(blk.sub, colW - 4) : [];
+              const h =
+                tLines.length * 3.5 +
+                (sLines.length > 0 ? sLines.length * (scale.lineH - 0.1) + 0.8 : 0) +
+                2.4;
+              return { tLines, sLines, h };
+            };
+            const mL = measureCard(left);
+            const mR = measureCard(right);
+            const rowH = Math.max(mL.h, mR.h);
+            this.checkBreak(rowH + 1.5);
+
+            [
+              { blk: left, m: mL, x: this.marginX },
+              ...(right ? [{ blk: right, m: mR, x: this.marginX + colW + colGap }] : []),
+            ].forEach(({ blk, m, x }) => {
+              this.doc.setFillColor(248, 250, 252);
+              this.doc.setDrawColor(226, 232, 240);
+              this.doc.setLineWidth(0.18);
+              this.doc.roundedRect(x, this.currentY, colW, rowH, 1, 1, 'FD');
+
+              this.doc.setFont(this.baseFont, 'bold');
+              this.doc.setFontSize(blk.level === 2 ? scale.h2 : scale.h3);
+              this.doc.setTextColor(15, 23, 42);
+              this.doc.text(m.tLines, x + 2.2, this.currentY + 3.4);
+
+              if (m.sLines.length > 0) {
+                this.doc.setFont(this.baseFont, 'normal');
+                this.doc.setFontSize(scale.body - 0.3);
+                this.doc.setTextColor(71, 85, 105);
+                this.doc.text(m.sLines, x + 2.2, this.currentY + 3.4 + m.tLines.length * 3.5 + 0.6);
+              }
+            });
+
+            this.currentY += rowH + 1.6;
+          }
+          i = scan;
+          continue;
+        }
+
+        if (headingLevel === 2) {
+          this.checkBreak(8);
+          this.currentY += 1.2;
+          this.doc.setFont(this.baseFont, 'bold');
+          this.doc.setFontSize(scale.h2);
+          this.doc.setTextColor(15, 23, 42);
+          const text = this.cleanText(line.slice(3));
+          const hLines = this.doc.splitTextToSize(text, this.contentWidth);
+          this.doc.text(hLines, this.marginX, this.currentY);
+          this.currentY += hLines.length * 3.7 + 1.3;
+        } else {
+          this.checkBreak(7);
+          this.currentY += 1.0;
+          this.doc.setFont(this.baseFont, 'bold');
+          this.doc.setFontSize(scale.h3);
+          this.doc.setTextColor(15, 23, 42);
+          const text = this.cleanText(line.slice(4));
+          const hLines = this.doc.splitTextToSize(text, this.contentWidth);
+          this.doc.text(hLines, this.marginX, this.currentY);
+          this.currentY += hLines.length * 3.4 + 1.1;
+        }
         i++;
         continue;
       }
@@ -510,16 +713,69 @@ export class NotesPdfGenerator {
         continue;
       }
 
-      // 6. Numbered List
+      // 6. Numbered List (pack consecutive short numbered items into 2 columns to save pages)
       const numMatch = line.trim().match(/^(\d+)\.\s+(.*)/);
       if (numMatch) {
+        const shortRun: Array<{ num: string; text: string }> = [];
+        let k = i;
+        while (k < rawLines.length) {
+          const curT = rawLines[k].trim();
+          if (curT === '') {
+            if (k + 1 < rawLines.length && /^\d+\.\s+/.test(rawLines[k + 1].trim())) {
+              k++;
+              continue;
+            }
+            break;
+          }
+          const m = curT.match(/^(\d+)\.\s+(.*)/);
+          if (!m) break;
+          const cleanIt = this.cleanText(m[2]);
+          if (cleanIt.length > 48) break;
+          shortRun.push({ num: m[1], text: cleanIt });
+          k++;
+        }
+
+        if (shortRun.length >= 2) {
+          const colGap = 5;
+          const colW = (this.contentWidth - colGap) / 2;
+          this.doc.setFontSize(scale.body);
+          for (let r = 0; r < shortRun.length; r += 2) {
+            const left = shortRun[r];
+            const right = shortRun[r + 1];
+            const lLines = this.doc.splitTextToSize(left.text, colW - 6);
+            const rLines = right ? this.doc.splitTextToSize(right.text, colW - 6) : [];
+            const rowH = Math.max(lLines.length, rLines.length, 1) * scale.lineH;
+            this.checkBreak(rowH + 1.0);
+
+            this.doc.setFont(this.baseFont, 'bold');
+            this.doc.setTextColor(37, 99, 235);
+            this.doc.text(`${left.num}.`, this.marginX, this.currentY);
+            this.doc.setFont(this.baseFont, 'normal');
+            this.doc.setTextColor(30, 41, 59);
+            this.doc.text(lLines, this.marginX + 5, this.currentY);
+
+            if (right) {
+              const rx = this.marginX + colW + colGap;
+              this.doc.setFont(this.baseFont, 'bold');
+              this.doc.setTextColor(37, 99, 235);
+              this.doc.text(`${right.num}.`, rx, this.currentY);
+              this.doc.setFont(this.baseFont, 'normal');
+              this.doc.setTextColor(30, 41, 59);
+              this.doc.text(rLines, rx + 5, this.currentY);
+            }
+            this.currentY += rowH + 1.0;
+          }
+          i = k;
+          continue;
+        }
+
         this.doc.setFont(this.baseFont, 'normal');
         this.doc.setFontSize(scale.body);
         const cleanItem = this.cleanText(numMatch[2]);
         const itemLines = this.doc.splitTextToSize(cleanItem, this.contentWidth - 6);
         const itemHeight = itemLines.length * scale.lineH;
 
-        this.checkBreak(itemHeight + 1.2);
+        this.checkBreak(itemHeight + 1.0);
         this.doc.setFont(this.baseFont, 'bold');
         this.doc.setTextColor(37, 99, 235);
         this.doc.text(`${numMatch[1]}.`, this.marginX, this.currentY);
@@ -527,26 +783,78 @@ export class NotesPdfGenerator {
         this.doc.setFont(this.baseFont, 'normal');
         this.doc.setTextColor(30, 41, 59);
         this.doc.text(itemLines, this.marginX + 5, this.currentY);
-        this.currentY += itemHeight + 1.2;
+        this.currentY += itemHeight + 1.0;
         i++;
         continue;
       }
 
-      // 7. Bullet List
+      // 7. Bullet List (pack consecutive short bullets into 2 columns to utilize right-side space)
       if (line.trim().startsWith('- ') || line.trim().startsWith('* ')) {
+        const shortBullets: string[] = [];
+        let k = i;
+        while (k < rawLines.length) {
+          const curT = rawLines[k].trim();
+          if (curT === '') {
+            if (
+              k + 1 < rawLines.length &&
+              (rawLines[k + 1].trim().startsWith('- ') || rawLines[k + 1].trim().startsWith('* '))
+            ) {
+              k++;
+              continue;
+            }
+            break;
+          }
+          if (!curT.startsWith('- ') && !curT.startsWith('* ')) break;
+          const cleanB = this.cleanText(curT.replace(/^[-*]\s+/, ''));
+          if (cleanB.length > 48) break;
+          shortBullets.push(cleanB);
+          k++;
+        }
+
+        if (shortBullets.length >= 2) {
+          const colGap = 5;
+          const colW = (this.contentWidth - colGap) / 2;
+          this.doc.setFont(this.baseFont, 'normal');
+          this.doc.setFontSize(scale.body);
+          for (let r = 0; r < shortBullets.length; r += 2) {
+            const left = shortBullets[r];
+            const right = shortBullets[r + 1];
+            const lLines = this.doc.splitTextToSize(left, colW - 5);
+            const rLines = right ? this.doc.splitTextToSize(right, colW - 5) : [];
+            const rowH = Math.max(lLines.length, rLines.length, 1) * scale.lineH;
+            this.checkBreak(rowH + 1.0);
+
+            this.doc.setFillColor(37, 99, 235);
+            this.doc.circle(this.marginX + 1.5, this.currentY - 0.9, 0.45, 'F');
+            this.doc.setTextColor(30, 41, 59);
+            this.doc.text(lLines, this.marginX + 4, this.currentY);
+
+            if (right) {
+              const rx = this.marginX + colW + colGap;
+              this.doc.setFillColor(37, 99, 235);
+              this.doc.circle(rx + 1.5, this.currentY - 0.9, 0.45, 'F');
+              this.doc.setTextColor(30, 41, 59);
+              this.doc.text(rLines, rx + 4, this.currentY);
+            }
+            this.currentY += rowH + 1.0;
+          }
+          i = k;
+          continue;
+        }
+
         this.doc.setFont(this.baseFont, 'normal');
         this.doc.setFontSize(scale.body);
         const cleanBullet = this.cleanText(line.trim().replace(/^[-*]\s+/, ''));
         const bLines = this.doc.splitTextToSize(cleanBullet, this.contentWidth - 5);
         const bHeight = bLines.length * scale.lineH;
 
-        this.checkBreak(bHeight + 1.2);
+        this.checkBreak(bHeight + 1.0);
         this.doc.setFillColor(37, 99, 235);
         this.doc.circle(this.marginX + 1.5, this.currentY - 0.9, 0.45, 'F');
 
         this.doc.setTextColor(30, 41, 59);
         this.doc.text(bLines, this.marginX + 4, this.currentY);
-        this.currentY += bHeight + 1.2;
+        this.currentY += bHeight + 1.0;
         i++;
         continue;
       }
@@ -556,7 +864,10 @@ export class NotesPdfGenerator {
         // Strictly skip any residual raw base64 data strings that might have leaked into text
         const tLine = line.trim();
         if (
-          (tLine.length >= 16 && /^[A-Za-z0-9+/=_\-]+$/.test(tLine) && !tLine.includes(' ')) ||
+          (!tLine.startsWith('__IMG_DIAGRAM_TOKEN_') &&
+            tLine.length >= 24 &&
+            /^[A-Za-z0-9+/=]+$/.test(tLine) &&
+            !tLine.includes(' ')) ||
           tLine.startsWith('data:image') ||
           tLine.startsWith('![Diagram:') ||
           (tLine.startsWith('![') && tLine.includes('data:image/'))
@@ -572,11 +883,11 @@ export class NotesPdfGenerator {
         const pLines = this.doc.splitTextToSize(cleanP, this.contentWidth);
         const pHeight = pLines.length * scale.lineH;
 
-        this.checkBreak(pHeight + 1.8);
+        this.checkBreak(pHeight + 1.4);
         this.doc.text(pLines, this.marginX, this.currentY);
         this.currentY += pHeight + scale.gap;
       } else {
-        this.currentY += 1.2;
+        this.currentY += 0.9;
       }
 
       i++;
@@ -617,27 +928,21 @@ export class NotesPdfGenerator {
         this.doc.roundedRect(bInset, bInset, this.pageWidth - bInset * 2, this.pageHeight - bInset * 2, 1.2, 1.2, 'D');
       }
 
-      // 2. Multi-page College Study badge if scope is 'all-pages'
+      // 2. Multi-page College Study header (logo + tagline) when scope is 'all-pages'
       if (this.options.partnerBadgeScope === 'all-pages' && p > 1) {
         try {
-          const bW = 38;
-          const bH = 10;
-          const bX = this.pageWidth - this.marginX - bW;
-          const bY = 8.5; // fits neatly at the top within border
-
-          this.doc.setFillColor(248, 250, 252);
-          this.doc.setDrawColor(226, 232, 240);
-          this.doc.setLineWidth(0.18);
-          this.doc.roundedRect(bX, bY, bW, bH, 1, 1, 'FD');
-
-          this.doc.addImage(COLLEGE_STUDY_LOGO_B64, 'JPEG', bX + 1.2, bY + 1.2, 7.6, 7.6);
+          const titleStr = this.cleanText(this.conversation.title || 'Academic Study Notes');
+          const truncTitle = titleStr.length > 52 ? `${titleStr.slice(0, 49)}...` : titleStr;
           this.doc.setFont('helvetica', 'bold');
-          this.doc.setFontSize(6.5);
-          this.doc.setTextColor(15, 23, 42);
-          this.doc.textWithLink('College Study', bX + 10.2, bY + 6.2, { url: APP_CONFIG.partner.url });
-          if ((this.doc as any).link) {
-            (this.doc as any).link(bX, bY, bW, bH, { url: APP_CONFIG.partner.url });
-          }
+          this.doc.setFontSize(7.5);
+          this.doc.setTextColor(71, 85, 105);
+          this.doc.text(truncTitle, this.marginX, 14.5);
+
+          this.drawCollegeStudyBadge(this.pageWidth - this.marginX - 47, 8.6, true);
+
+          this.doc.setDrawColor(226, 232, 240);
+          this.doc.setLineWidth(0.2);
+          this.doc.line(this.marginX, 20.8, this.pageWidth - this.marginX, 20.8);
         } catch {
           // Continue gracefully
         }

@@ -560,22 +560,57 @@ export function ConversationPreview({
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    <div className="whitespace-pre-wrap font-sans text-slate-800 dark:text-[#E2E8F0]">
-                      {msg.content.length > 500 && !expandedIds[msg.id]
-                        ? `${msg.content.slice(0, 450)}...`
-                        : msg.content}
-                    </div>
-                    {msg.content.length > 500 && (
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(msg.id)}
-                        className="text-xs font-semibold text-blue-600 dark:text-[#38BDF8] hover:underline inline-flex items-center gap-1 pt-1"
-                      >
-                        {expandedIds[msg.id] ? 'Read Less ▴' : 'Read More... ▾'}
-                      </button>
-                    )}
-                  </div>
+                  (() => {
+                    const imgMatches: Array<{ alt: string; src: string }> = [];
+                    const textOnly = msg.content
+                      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_m, alt, src) => {
+                        const cleanSrc = String(src || '').trim();
+                        if (cleanSrc.startsWith('data:image/') || cleanSrc.startsWith('http')) {
+                          imgMatches.push({ alt: alt || 'Extracted Image', src: cleanSrc });
+                          return '';
+                        }
+                        return _m;
+                      })
+                      .trim();
+                    const isLong = textOnly.length > 500;
+                    const visibleText =
+                      isLong && !expandedIds[msg.id] ? `${textOnly.slice(0, 450)}...` : textOnly;
+
+                    return (
+                      <div className="space-y-2.5">
+                        {visibleText && (
+                          <div className="whitespace-pre-wrap font-sans text-slate-800 dark:text-[#E2E8F0]">
+                            {visibleText}
+                          </div>
+                        )}
+                        {imgMatches.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                            {imgMatches.map((img, iIdx) => (
+                              <div
+                                key={iIdx}
+                                className="rounded-lg overflow-hidden border border-slate-200 dark:border-[#1E2C42] bg-white dark:bg-[#0B121E] p-1.5 shadow-xs"
+                              >
+                                <img
+                                  src={img.src}
+                                  alt={img.alt}
+                                  className="w-full max-h-64 object-contain rounded"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {isLong && (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(msg.id)}
+                            className="text-xs font-semibold text-blue-600 dark:text-[#38BDF8] hover:underline inline-flex items-center gap-1 pt-1"
+                          >
+                            {expandedIds[msg.id] ? 'Read Less ▴' : 'Read More... ▾'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()
                 )}
               </div>
             );

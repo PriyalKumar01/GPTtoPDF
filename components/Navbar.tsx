@@ -162,6 +162,20 @@ export function Navbar() {
       icon: QrCode,
       badge: 'Instant',
     },
+    {
+      title: 'PPTX to PDF Converter',
+      desc: 'Convert PowerPoint slides to PDF handouts',
+      href: '/ppt-to-pdf',
+      icon: FileText,
+      badge: 'Academic',
+    },
+    {
+      title: 'Multi-Compressor Hub',
+      desc: 'Compress Images, PDF & Videos in browser',
+      href: '/freeconvert',
+      icon: Minimize2,
+      badge: 'Hub',
+    },
   ];
 
   const isSocialActive = ['/instagram', '/facebook', '/youtube', '/audio-extractor'].includes(pathname);
