@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
 import { ToolAuthGate } from '@/components/ToolAuthGate';
+import { DotLoader } from '@/components/DotLoader';
 import {
   Images,
   Upload,
@@ -492,9 +493,9 @@ export default function ImageToPdfPage() {
                   >
                     {isConverting ? (
                       <>
-                        <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        <DotLoader variant="inline" />
                         <span>
-                          Converting...{' '}
+                          Converting{' '}
                           {progress ? `(${progress.current}/${progress.total})` : ''}
                         </span>
                       </>

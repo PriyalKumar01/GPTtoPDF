@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   FileText,
   Download,
@@ -58,6 +58,15 @@ export function ConversationPreview({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState<string>('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  // Sync local preview state whenever a fresh conversation is loaded without page reload
+  useEffect(() => {
+    setMessages(conversation.messages);
+    setEditingId(null);
+    setEditText('');
+    setExpandedIds({});
+    setDownloadSuccess(false);
+  }, [conversation]);
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));

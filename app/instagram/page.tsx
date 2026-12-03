@@ -7,6 +7,7 @@ import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
 import { InstagramIcon } from '@/components/BrandIcons';
 import { PlatformShowcase } from '@/components/PlatformShowcase';
 import { DownloaderProgressLoader } from '@/components/DownloaderProgressLoader';
+import { DotLoader } from '@/components/DotLoader';
 import {
   Download,
   Clipboard,
@@ -256,8 +257,8 @@ export default function InstagramDownloaderPage() {
               >
                 {loading ? (
                   <>
-                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Processing...</span>
+                    <DotLoader variant="inline" />
+                    <span>Processing</span>
                   </>
                 ) : (
                   <>

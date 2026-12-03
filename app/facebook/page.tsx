@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { FacebookResult, FacebookVideoFormat } from '@/lib/extract-facebook';
 import { DownloaderProgressLoader } from '@/components/DownloaderProgressLoader';
+import { DotLoader } from '@/components/DotLoader';
 import { useAuth } from '@/lib/use-auth';
 import { AuthModal } from '@/components/AuthModal';
 import { triggerSecureDownload } from '@/lib/download-client';
@@ -295,8 +296,8 @@ export default function FacebookDownloaderPage() {
               >
                 {loading ? (
                   <>
-                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Processing...</span>
+                    <DotLoader variant="inline" />
+                    <span>Processing</span>
                   </>
                 ) : (
                   <>
@@ -427,9 +428,9 @@ export default function FacebookDownloaderPage() {
                           >
                             {isThisLoading ? (
                               <>
-                                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                <DotLoader variant="inline" />
                                 <span>
-                                  {renderProgress !== null ? `Preparing (${renderProgress}%)` : 'Starting...'}
+                                  {renderProgress !== null ? `Preparing (${renderProgress}%)` : 'Starting'}
                                 </span>
                               </>
                             ) : (

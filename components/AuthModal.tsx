@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import { X, AlertCircle } from 'lucide-react';
+import { DotLoader } from '@/components/DotLoader';
 import { UserSession } from '@/lib/use-auth';
 
 interface AuthModalProps {
@@ -105,7 +106,7 @@ export function AuthModal({
             className="w-16 h-16 rounded-full bg-white dark:bg-[#0E172A] border border-sky-200/80 dark:border-slate-700 shadow-[0_6px_20px_rgba(37,99,235,0.12)] hover:border-blue-400 hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center disabled:opacity-50 cursor-pointer focus:outline-none"
           >
             {loadingProvider === 'google' ? (
-              <div className="w-6 h-6 border-[2.5px] border-sky-500 border-t-transparent rounded-full animate-spin" />
+              <DotLoader variant="inline" dotColorClass="bg-sky-500" />
             ) : (
               <svg className="w-7 h-7" viewBox="0 0 24 24">
                 <path
@@ -138,7 +139,7 @@ export function AuthModal({
             className="w-16 h-16 rounded-full bg-white dark:bg-[#0E172A] border border-sky-200/80 dark:border-slate-700 shadow-[0_6px_20px_rgba(37,99,235,0.12)] hover:border-slate-400 hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white disabled:opacity-50 cursor-pointer focus:outline-none"
           >
             {loadingProvider === 'github' ? (
-              <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
+              <DotLoader variant="inline" dotColorClass="bg-slate-500" />
             ) : (
               <svg className="w-7 h-7 fill-current" viewBox="0 0 24 24">
                 <path
@@ -160,7 +161,7 @@ export function AuthModal({
             className="w-16 h-16 rounded-full bg-white dark:bg-[#0E172A] border border-sky-200/80 dark:border-slate-700 shadow-[0_6px_20px_rgba(37,99,235,0.12)] hover:border-slate-400 hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center text-slate-900 dark:text-white disabled:opacity-50 cursor-pointer focus:outline-none"
           >
             {loadingProvider === 'twitter' ? (
-              <div className="w-6 h-6 border-[2.5px] border-slate-400 border-t-transparent rounded-full animate-spin" />
+              <DotLoader variant="inline" dotColorClass="bg-slate-500" />
             ) : (
               <svg className="w-6 h-6 fill-current" viewBox="0 0 24 24">
                 <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />

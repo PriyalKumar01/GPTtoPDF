@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
 import { AuthModal } from '@/components/AuthModal';
+import { DotLoader } from '@/components/DotLoader';
 import { useAuth } from '@/lib/use-auth';
 import {
   FileText,
@@ -145,8 +146,8 @@ export default function PptToPdfPage() {
           )}
 
           {isParsing && (
-            <div className="max-w-4xl mx-auto mt-4 p-4 rounded-[2px] bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40 text-xs text-blue-700 dark:text-blue-300 flex items-center gap-2.5">
-              <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+            <div className="max-w-4xl mx-auto mt-4 p-4 rounded-[3px] bg-slate-50 dark:bg-[#0E1726] border border-slate-200 dark:border-[#24344D] text-xs text-slate-700 dark:text-slate-200 flex items-center justify-center gap-3">
+              <DotLoader variant="wave" />
               <span>Extracting slides, headings, images, and speaker notes...</span>
             </div>
           )}

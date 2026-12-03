@@ -6,6 +6,7 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
 import { ToolAuthGate } from '@/components/ToolAuthGate';
+import { DotLoader } from '@/components/DotLoader';
 import {
   FileText,
   Upload,
@@ -241,8 +242,8 @@ export default function CompressPdfPage() {
                 >
                   {isCompressing ? (
                     <>
-                      <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      <span>Optimizing PDF...</span>
+                      <DotLoader variant="inline" />
+                      <span>Optimizing PDF</span>
                     </>
                   ) : (
                     <>

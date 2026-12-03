@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
 import { ToolAuthGate } from '@/components/ToolAuthGate';
+import { DotLoader } from '@/components/DotLoader';
 import {
   FileText,
   Upload,
@@ -182,7 +183,14 @@ export default function PdfToImagePage() {
                     onClick={handleConvert}
                     className="h-8 px-4 rounded-[2px] font-semibold text-xs text-white bg-[#3B82F6] hover:bg-[#2563EB] disabled:bg-slate-300 dark:disabled:bg-[#1E293B] transition flex items-center gap-1.5"
                   >
-                    {isConverting ? 'Rendering...' : 'Convert to Images'}
+                    {isConverting ? (
+                      <span className="inline-flex items-center gap-2">
+                        <DotLoader variant="inline" />
+                        <span>Rendering</span>
+                      </span>
+                    ) : (
+                      'Convert to Images'
+                    )}
                   </button>
                 </div>
               </div>

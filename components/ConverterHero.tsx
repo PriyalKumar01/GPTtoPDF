@@ -33,17 +33,20 @@ import {
   calculateAccurateEstimatedPages,
 } from '@/lib/ai-url-helpers';
 import { CuteLoader } from './CuteLoader';
+import { DotLoader } from './DotLoader';
 import { useAuth } from '@/lib/use-auth';
 import { AuthModal } from '@/components/AuthModal';
 
 interface ConverterHeroProps {
   onConversationReady: (conversation: ConversationData) => void;
+  onConversionStart?: () => void;
   isProcessing: boolean;
   setIsProcessing: (loading: boolean) => void;
 }
 
 export function ConverterHero({
   onConversationReady,
+  onConversionStart,
   isProcessing,
   setIsProcessing,
 }: ConverterHeroProps) {
@@ -136,6 +139,7 @@ export function ConverterHero({
       return;
     }
 
+    onConversionStart?.();
     setIsProcessing(true);
     setProgress({
       step: 'preparing',
@@ -237,6 +241,7 @@ export function ConverterHero({
     }
 
     const platform = identifyPlatform(rawUrl);
+    onConversionStart?.();
     setIsProcessing(true);
 
     try {
@@ -257,6 +262,7 @@ export function ConverterHero({
 
       const response = await fetch('/api/extract', {
         method: 'POST',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: rawUrl }),
       });
@@ -313,6 +319,7 @@ export function ConverterHero({
       return;
     }
 
+    onConversionStart?.();
     setIsProcessing(true);
     setProgress({
       step: 'extracting',
@@ -488,8 +495,8 @@ export function ConverterHero({
               >
                 {isProcessing ? (
                   <>
-                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Processing...</span>
+                    <DotLoader variant="inline" />
+                    <span>Processing</span>
                   </>
                 ) : (
                   <>

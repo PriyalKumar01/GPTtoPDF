@@ -16,6 +16,7 @@ import {
   FileCheck,
 } from 'lucide-react';
 import { DownloaderProgressLoader } from '@/components/DownloaderProgressLoader';
+import { DotLoader } from '@/components/DotLoader';
 import { useAuth } from '@/lib/use-auth';
 import { AuthModal } from '@/components/AuthModal';
 import { triggerSecureDownload } from '@/lib/download-client';
@@ -295,7 +296,14 @@ export default function AudioExtractorPage() {
                       onClick={handleExtractLocal}
                       className="w-full h-11 bg-[#3B82F6] hover:bg-[#2563EB] disabled:bg-slate-300 dark:disabled:bg-[#1E293B] text-white font-medium text-xs sm:text-sm rounded-[2px] flex items-center justify-center gap-2 transition"
                     >
-                      {isProcessing ? 'Extracting Audio Track...' : 'Extract & Download Audio'}
+                      {isProcessing ? (
+                        <>
+                          <DotLoader variant="inline" />
+                          <span>Extracting Audio Track</span>
+                        </>
+                      ) : (
+                        'Extract & Download Audio'
+                      )}
                     </button>
                   </div>
                 )}
@@ -319,7 +327,14 @@ export default function AudioExtractorPage() {
                     onClick={handleExtractUrl}
                     className="w-full sm:w-auto h-11 px-6 bg-[#3B82F6] hover:bg-[#2563EB] disabled:bg-slate-300 dark:disabled:bg-[#1E293B] text-white font-medium text-xs sm:text-sm rounded-[2px] flex items-center justify-center gap-2 shrink-0 transition"
                   >
-                    {isProcessing ? 'Extracting...' : 'Extract Audio'}
+                    {isProcessing ? (
+                      <>
+                        <DotLoader variant="inline" />
+                        <span>Extracting</span>
+                      </>
+                    ) : (
+                      'Extract Audio'
+                    )}
                   </button>
                 </div>
               </div>

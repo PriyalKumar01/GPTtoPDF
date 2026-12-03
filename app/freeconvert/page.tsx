@@ -7,6 +7,7 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
 import { AuthModal } from '@/components/AuthModal';
+import { DotLoader } from '@/components/DotLoader';
 import { useAuth } from '@/lib/use-auth';
 import {
   Minimize2,
@@ -538,9 +539,16 @@ export default function FreeConvertHubPage() {
                       type="button"
                       disabled={isProcessingImages}
                       onClick={handleCompressImages}
-                      className="h-10 px-6 rounded-[2px] bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold transition disabled:opacity-50"
+                      className="h-10 px-6 rounded-[2px] bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold transition disabled:opacity-50 inline-flex items-center gap-2"
                     >
-                      {isProcessingImages ? 'Compressing...' : 'Compress & Convert Images'}
+                      {isProcessingImages ? (
+                        <>
+                          <DotLoader variant="inline" />
+                          <span>Compressing</span>
+                        </>
+                      ) : (
+                        'Compress & Convert Images'
+                      )}
                     </button>
                   </div>
 
@@ -658,9 +666,16 @@ export default function FreeConvertHubPage() {
                       type="button"
                       disabled={isProcessingPdf}
                       onClick={handleCompressPdf}
-                      className="h-10 px-6 rounded-[2px] bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-bold transition disabled:opacity-50"
+                      className="h-10 px-6 rounded-[2px] bg-[#3B82F6] hover:bg-[#2563EB] text-white text-xs font-bold transition disabled:opacity-50 inline-flex items-center gap-2"
                     >
-                      {isProcessingPdf ? 'Compressing PDF...' : 'Compress & Download PDF'}
+                      {isProcessingPdf ? (
+                        <>
+                          <DotLoader variant="inline" />
+                          <span>Compressing PDF</span>
+                        </>
+                      ) : (
+                        'Compress & Download PDF'
+                      )}
                     </button>
                   </div>
                 </div>
@@ -744,8 +759,9 @@ export default function FreeConvertHubPage() {
                   </div>
 
                   {mediaProgress && (
-                    <div className="p-3 rounded-[2px] bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/40 text-xs text-indigo-700 dark:text-indigo-300">
-                      {mediaProgress}
+                    <div className="p-3 rounded-[2px] bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/40 text-xs text-indigo-700 dark:text-indigo-300 flex items-center gap-2.5">
+                      {isProcessingMedia && <DotLoader variant="inline" dotColorClass="bg-indigo-500" />}
+                      <span>{mediaProgress}</span>
                     </div>
                   )}
 
@@ -770,9 +786,16 @@ export default function FreeConvertHubPage() {
                       type="button"
                       disabled={isProcessingMedia}
                       onClick={handleProcessMedia}
-                      className="h-10 px-6 rounded-[2px] bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition disabled:opacity-50"
+                      className="h-10 px-6 rounded-[2px] bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition disabled:opacity-50 inline-flex items-center gap-2"
                     >
-                      {isProcessingMedia ? 'Processing Media...' : 'Process & Convert'}
+                      {isProcessingMedia ? (
+                        <>
+                          <DotLoader variant="inline" />
+                          <span>Processing Media</span>
+                        </>
+                      ) : (
+                        'Process & Convert'
+                      )}
                     </button>
                   </div>
                 </div>

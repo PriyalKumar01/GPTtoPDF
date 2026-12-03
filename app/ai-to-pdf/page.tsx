@@ -35,6 +35,7 @@ export default function AiToPdfPage() {
         <ToolAuthGate toolName="AI Chat to PDF Converter">
           <ConverterHero
             onConversationReady={handleConversationReady}
+            onConversionStart={() => setConversation(null)}
             isProcessing={isProcessing}
             setIsProcessing={setIsProcessing}
           />
@@ -44,6 +45,7 @@ export default function AiToPdfPage() {
         {conversation && (
           <div ref={previewRef}>
             <ConversationPreview
+              key={`${conversation.id}-${conversation.createdAt || conversation.messages.length}`}
               conversation={conversation}
               onReset={handleReset}
             />

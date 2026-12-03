@@ -385,23 +385,20 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
         ...headers,
         Accept: 'application/json',
         Referer: normalizedUrl,
+        'Cache-Control': 'no-cache',
       },
     });
 
-    if (apiRes.status === 200) {
-      const data: any = await apiRes.json();
-      const snapshot = data?.snapshot || data;
-      const title = snapshot?.name || snapshot?.title || data?.name || 'Claude Conversation Notes';
-      const rawMessages: any[] = snapshot?.chat_messages || data?.chat_messages || snapshot?.messages || [];
-
-      // Collect any attached/image URLs for base64 prefetch
+    const parseClaudeMessages = async (rawMessages: any[], srcTitle: string, createdAt?: string) => {
       const imgUrls: string[] = [];
       for (const m of rawMessages) {
-        if (Array.isArray(m?.files)) {
-          for (const f of m.files) {
-            if (typeof f?.thumbnail_url === 'string' && f.thumbnail_url.startsWith('http')) imgUrls.push(f.thumbnail_url);
-            if (typeof f?.preview_url === 'string' && f.preview_url.startsWith('http')) imgUrls.push(f.preview_url);
-          }
+        const allFiles = [
+          ...(Array.isArray(m?.files) ? m.files : []),
+          ...(Array.isArray(m?.files_v2) ? m.files_v2 : []),
+        ];
+        for (const f of allFiles) {
+          if (typeof f?.thumbnail_url === 'string' && f.thumbnail_url.startsWith('http')) imgUrls.push(f.thumbnail_url);
+          if (typeof f?.preview_url === 'string' && f.preview_url.startsWith('http')) imgUrls.push(f.preview_url);
         }
         if (Array.isArray(m?.content)) {
           for (const c of m.content) {
@@ -425,7 +422,11 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
           for (const c of m.content) {
             if (c?.type === 'text' && typeof c?.text === 'string' && c.text.trim()) {
               parts.push(sanitizeMarkdownContent(c.text));
-            } else if (c?.type === 'tool_use' && c?.name === 'artifacts' && c?.input?.content) {
+            } else if (
+              c?.type === 'tool_use' &&
+              (c?.name === 'artifacts' || c?.name === 'create_artifact') &&
+              c?.input?.content
+            ) {
               const lang = c.input.language || '';
               const artTitle = c.input.title ? `**${c.input.title}**\n\n` : '';
               parts.push(`${artTitle}\`\`\`${lang}\n${c.input.content}\n\`\`\``);
@@ -437,13 +438,24 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
           }
         }
 
-        if (Array.isArray(m?.files)) {
-          for (const f of m.files) {
-            const srcUrl = f?.preview_url || f?.thumbnail_url || '';
-            if (srcUrl) {
-              const resolved = imageMap.get(srcUrl) || srcUrl;
-              parts.push(`![${f.file_name || 'Attachment'}](${resolved})`);
+        if (Array.isArray(m?.attachments)) {
+          for (const att of m.attachments) {
+            if (typeof att?.extracted_content === 'string' && att.extracted_content.trim()) {
+              const fName = att.file_name ? `**Attachment: ${att.file_name}**\n\n` : '';
+              parts.push(`${fName}\`\`\`\n${att.extracted_content.slice(0, 8000)}\n\`\`\``);
             }
+          }
+        }
+
+        const allFiles = [
+          ...(Array.isArray(m?.files) ? m.files : []),
+          ...(Array.isArray(m?.files_v2) ? m.files_v2 : []),
+        ];
+        for (const f of allFiles) {
+          const srcUrl = f?.preview_url || f?.thumbnail_url || '';
+          if (srcUrl) {
+            const resolved = imageMap.get(srcUrl) || srcUrl;
+            parts.push(`![${f.file_name || 'Attachment'}](${resolved})`);
           }
         }
 
@@ -459,23 +471,30 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
         }
       }
 
-      if (messages.length > 0) {
-        return {
-          success: true,
-          conversation: {
-            id: shareId,
-            title,
-            sourceUrl: normalizedUrl,
-            createdAt: snapshot?.created_at || new Date().toISOString(),
-            messages,
-            stats: {
-              userMessages: messages.filter((m) => m.role === 'user').length,
-              assistantMessages: messages.filter((m) => m.role === 'assistant').length,
-              totalMessages: messages.length,
-              estimatedPages: calculateAccurateEstimatedPages(messages),
-            },
-          },
-        };
+      if (messages.length === 0) return null;
+      return {
+        id: shareId,
+        title: srcTitle,
+        sourceUrl: normalizedUrl,
+        createdAt: createdAt || new Date().toISOString(),
+        messages,
+        stats: {
+          userMessages: messages.filter((m) => m.role === 'user').length,
+          assistantMessages: messages.filter((m) => m.role === 'assistant').length,
+          totalMessages: messages.length,
+          estimatedPages: calculateAccurateEstimatedPages(messages),
+        },
+      };
+    };
+
+    if (apiRes.status === 200) {
+      const data: any = await apiRes.json();
+      const snapshot = data?.snapshot || data;
+      const title = snapshot?.name || snapshot?.title || data?.name || 'Claude Conversation Notes';
+      const rawMessages: any[] = snapshot?.chat_messages || data?.chat_messages || snapshot?.messages || [];
+      const parsedConv = await parseClaudeMessages(rawMessages, title, snapshot?.created_at);
+      if (parsedConv) {
+        return { success: true, conversation: parsedConv };
       }
     } else if (apiRes.status === 404) {
       return {
@@ -485,8 +504,8 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
       };
     }
 
-    // 2. HTML fallback (__NEXT_DATA__ or Claude message DOM selectors only)
-    const res = await undiciFetch(normalizedUrl, { dispatcher: undiciAgent, headers });
+    // 2. HTML / RSC fallback (__NEXT_DATA__, Next.js __next_f payload, or Claude message DOM selectors)
+    const res = await undiciFetch(normalizedUrl, { dispatcher: undiciAgent, headers, redirect: 'follow' });
     if (res.status === 403 || res.status === 401) {
       return {
         success: false,
@@ -518,19 +537,31 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
         if (chatData) {
           if (chatData.name || chatData.title) title = chatData.name || chatData.title;
           const chatMessages = chatData.chat_messages || chatData.messages || [];
-          for (const m of chatMessages) {
-            const role: MessageRole = m.sender === 'human' ? 'user' : 'assistant';
-            const content =
-              m.text || (Array.isArray(m.content) ? m.content.map((c: any) => c.text || '').join('\n') : '');
-            const cleaned = sanitizeMarkdownContent(content);
-            if (cleaned) {
-              messages.push({
-                id: m.uuid || `claude-${messages.length + 1}`,
-                role,
-                authorName: role === 'user' ? 'USER' : 'ASSISTANT',
-                content: cleaned,
-              });
-            }
+          const parsedConv = await parseClaudeMessages(chatMessages, title, chatData.created_at);
+          if (parsedConv) {
+            return { success: true, conversation: parsedConv };
+          }
+        }
+      } catch {}
+    }
+
+    // Search Next.js App Router self.__next_f scripts for embedded snapshot JSON
+    const scriptText = $('script')
+      .map((_, el) => $(el).html() || '')
+      .get()
+      .join('\n');
+    const escapedMsgsMatch = scriptText.match(/\\?"chat_messages\\?":\s*(\[\{[\s\S]{20,}?\}\])/);
+    if (escapedMsgsMatch) {
+      try {
+        const rawArrStr = escapedMsgsMatch[1].startsWith('[{')
+          ? escapedMsgsMatch[1]
+          : escapedMsgsMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+        const arrMatch = rawArrStr.match(/^\[[\s\S]*?\](?=\s*[,}])/)?.[0] || rawArrStr;
+        const parsedArr = JSON.parse(arrMatch);
+        if (Array.isArray(parsedArr)) {
+          const parsedConv = await parseClaudeMessages(parsedArr, title);
+          if (parsedConv) {
+            return { success: true, conversation: parsedConv };
           }
         }
       } catch {}

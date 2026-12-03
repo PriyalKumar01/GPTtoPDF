@@ -6,6 +6,7 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
 import { ToolAuthGate } from '@/components/ToolAuthGate';
+import { DotLoader } from '@/components/DotLoader';
 import {
   FileText,
   Upload,
@@ -334,9 +335,9 @@ export default function MergePdfPage() {
         {/* Thumbnail Generating Indicator */}
         {isRenderingThumbnails && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-            <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/40 rounded-[2px] flex items-center gap-3 text-xs text-blue-700 dark:text-blue-300">
-              <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-              <span>Extracting and rendering top-to-bottom visual previews for all pages...</span>
+            <div className="p-3 bg-slate-50 dark:bg-[#0E1726] border border-slate-200 dark:border-[#24344D] rounded-[3px] flex items-center justify-center gap-3 text-xs text-slate-700 dark:text-slate-200">
+              <DotLoader variant="wave" />
+              <span>Rendering visual previews for all pages...</span>
             </div>
           </div>
         )}
@@ -705,8 +706,8 @@ export default function MergePdfPage() {
                   >
                     {isMerging ? (
                       <>
-                        <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <span>Merging {pages.length} Pages...</span>
+                        <DotLoader variant="inline" />
+                        <span>Merging {pages.length} Pages</span>
                       </>
                     ) : (
                       <>

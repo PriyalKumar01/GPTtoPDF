@@ -237,7 +237,7 @@ export function PlatformShowcase({ platform }: PlatformShowcaseProps) {
                     <Film className="w-12 h-12 text-slate-500 opacity-60" />
 
                     {/* Floating Overlay: Copy Link Toast */}
-                    <div className="absolute bottom-4 inset-x-4 bg-emerald-600/95 backdrop-blur-md text-white p-2.5 rounded-[8px] flex items-center justify-center gap-2 text-xs font-bold shadow-xl animate-bounce">
+                    <div className="absolute bottom-4 inset-x-4 bg-emerald-600/95 backdrop-blur-md text-white p-2.5 rounded-[8px] flex items-center justify-center gap-2 text-xs font-bold shadow-xl">
                       <CheckCircle2 className="w-4 h-4" />
                       <span>Link Copied to Clipboard!</span>
                     </div>
@@ -267,7 +267,7 @@ export function PlatformShowcase({ platform }: PlatformShowcaseProps) {
                       {config.sampleUrl}
                     </div>
                     <button className="w-full py-2 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-[4px] text-xs font-bold flex items-center justify-center gap-1.5 shadow">
-                      <Zap className="w-3.5 h-3.5 animate-spin" />
+                      <Zap className="w-3.5 h-3.5" />
                       <span>Fetching Best Stream...</span>
                     </button>
                   </div>
