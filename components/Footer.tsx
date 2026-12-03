@@ -26,22 +26,14 @@ export function Footer() {
     <footer className="border-t border-slate-200 dark:border-[#263448] bg-white dark:bg-[#090D14] text-xs text-slate-600 dark:text-[#94A3B8] py-12 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-          {/* Brand & Attribution - Transparent Emblem + Wordmark */}
+          {/* Brand & Attribution - Featuring Wide Rectangular Logo */}
           <div className="space-y-4 lg:col-span-4">
-            <Link href="/" className="inline-flex items-center gap-3 group">
+            <Link href="/" className="inline-block">
               <img
-                src="/images/app-logo.png"
-                alt="Qwik Save"
-                className="w-11 h-11 object-contain dark:drop-shadow-[0_0_6px_rgba(255,255,255,0.25)]"
+                src="/images/qwik-save-banner.png"
+                alt="Qwik Save - Save in One Click"
+                className="w-52 sm:w-60 h-auto object-contain rounded-[2px]"
               />
-              <div className="flex flex-col leading-none">
-                <span className="text-xl font-black tracking-tight text-slate-900 dark:text-white">
-                  Qwik <span className="text-[#1D4ED8] dark:text-sky-400">Save</span>
-                </span>
-                <span className="text-[10px] font-semibold tracking-[0.16em] uppercase text-slate-500 dark:text-slate-400 mt-1">
-                  Save in One Click
-                </span>
-              </div>
             </Link>
             <p className="text-[11px] text-slate-600 dark:text-[#94A3B8] leading-relaxed max-w-sm">
               <strong>{APP_CONFIG.brandName}</strong> — {APP_CONFIG.tagline}. High-speed digital suite: Convert AI chats to academic PDFs, download Instagram Reels, save Facebook & YouTube videos in HD, merge/compress PDFs, and extract audio in one click.
