@@ -177,13 +177,21 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-50 w-full border-b border-slate-200 dark:border-[#263448] bg-white/95 dark:bg-[#090D14]/95 backdrop-blur-md transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
-        {/* Brand Logo - Wide Horizontal Brand Logo (Matching Footer, Save in One Click) */}
-        <Link href="/" className="flex items-center group shrink-0">
+        {/* Brand Logo - Transparent Qwik Save Emblem + Wordmark */}
+        <Link href="/" className="flex items-center gap-2.5 group shrink-0">
           <img
-            src="/images/qwik-save-banner.png"
-            alt="Qwik Save - Save in One Click"
-            className="h-8 sm:h-9 w-auto object-contain rounded-[2px]"
+            src="/images/app-logo.png"
+            alt="Qwik Save"
+            className="h-9 w-9 object-contain dark:drop-shadow-[0_0_6px_rgba(255,255,255,0.25)] transition-transform group-hover:scale-105"
           />
+          <div className="flex flex-col leading-none">
+            <span className="text-[15px] font-black tracking-tight text-slate-900 dark:text-white">
+              Qwik <span className="text-[#1D4ED8] dark:text-sky-400">Save</span>
+            </span>
+            <span className="text-[9px] font-semibold tracking-[0.14em] uppercase text-slate-500 dark:text-slate-400 mt-0.5">
+              Save in One Click
+            </span>
+          </div>
         </Link>
 
         {/* Desktop Navigation - Left Aligned directly after Logo */}

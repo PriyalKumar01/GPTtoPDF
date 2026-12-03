@@ -75,7 +75,7 @@ export function AuthModal({
           <img
             src="/images/app-logo.png"
             alt="Qwik Save"
-            className="w-16 h-16 object-contain select-none mix-blend-multiply dark:mix-blend-normal dark:rounded-2xl"
+            className="w-16 h-16 object-contain select-none drop-shadow-sm dark:drop-shadow-[0_0_8px_rgba(255,255,255,0.2)]"
           />
         </div>
 

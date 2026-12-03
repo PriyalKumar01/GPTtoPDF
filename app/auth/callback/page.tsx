@@ -124,7 +124,7 @@ function AuthCallbackContent() {
           <img
             src="/app-logo.png"
             alt="Qwik Save"
-            className="w-20 h-20 rounded-2xl shadow-lg shadow-sky-500/20 object-contain"
+            className="w-20 h-20 object-contain drop-shadow-[0_0_10px_rgba(56,189,248,0.28)]"
           />
         </div>
 

@@ -153,7 +153,7 @@ export default function RootLayout({
               <img
                 src="/images/app-logo.png"
                 alt="Qwik Save"
-                className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-contain select-none mix-blend-multiply"
+                className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-contain select-none"
               />
             </div>
           </div>

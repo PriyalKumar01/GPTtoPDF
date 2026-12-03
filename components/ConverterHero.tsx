@@ -61,20 +61,13 @@ export function ConverterHero({
   const [directText, setDirectText] = useState('');
   const [directTitle, setDirectTitle] = useState('My AI Study Notes');
 
-  // Structured Notes Builder state
-  const [builderSubject, setBuilderSubject] = useState('Operating Systems — Process Scheduling Notes');
+  // Structured Notes Builder state (starts clean without pre-filled dummy content)
+  const [builderSubject, setBuilderSubject] = useState('');
   const [builderSections, setBuilderSections] = useState<Array<{ id: string; question: string; answer: string }>>([
     {
       id: 'sec-1',
-      question: '1. What is Preemptive vs. Non-preemptive Scheduling?',
-      answer:
-        'In preemptive scheduling, the CPU can be taken away from a running process if a higher priority process arrives (e.g. Round Robin, SRTF). In non-preemptive scheduling, once a process gets CPU, it keeps it until it terminates or blocks for I/O (e.g. FCFS, SJF).',
-    },
-    {
-      id: 'sec-2',
-      question: '2. Explain the Round Robin (RR) Algorithm with Example',
-      answer:
-        'Round Robin allocates a fixed time quantum (e.g. 2ms or 4ms) to each process in a circular FIFO queue. It ensures fair allocation, responsive time-sharing, and completely prevents process starvation.',
+      question: '',
+      answer: '',
     },
   ]);
 
@@ -135,8 +128,11 @@ export function ConverterHero({
 
   const handleConvertBuilder = () => {
     setErrorMsg(null);
-    if (builderSections.length === 0) {
-      setErrorMsg('Please add at least one question or topic to build your notes.');
+    const hasContent = builderSections.some(
+      (sec) => sec.question.trim().length > 0 || sec.answer.trim().length > 0
+    );
+    if (builderSections.length === 0 || !hasContent) {
+      setErrorMsg('Please enter at least one topic heading or explanation before building your PDF.');
       return;
     }
 

@@ -133,12 +133,12 @@ export function InitialSplashScreen() {
     >
       {/* Frosted Glass Card Matching Wave Design */}
       <div className="relative w-full max-w-[420px] rounded-[28px] bg-white/65 backdrop-blur-2xl border border-white/80 shadow-[0_24px_64px_rgba(15,23,42,0.12)] px-7 py-9 sm:px-9 sm:py-10 text-center my-auto animate-in fade-in zoom-in-95 duration-200">
-        {/* Centered Floating Qwik Save Emblem */}
+        {/* Centered Floating Transparent Qwik Save Emblem */}
         <div className="flex justify-center mb-3.5">
           <img
             src="/images/app-logo.png"
             alt="Qwik Save"
-            className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-contain select-none mix-blend-multiply drop-shadow-sm"
+            className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-contain select-none drop-shadow-sm"
           />
         </div>
 
