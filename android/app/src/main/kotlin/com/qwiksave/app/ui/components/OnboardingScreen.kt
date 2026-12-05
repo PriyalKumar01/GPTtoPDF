@@ -174,53 +174,143 @@ fun OnboardingScreen(
             gender = finalGender
         )
 
-        // 1. Async sync to Supabase GoTrue Auth (/auth/v1/signup) so user appears in Auth -> Users dashboard
+        // Unified sync to Qwik Save backend + Supabase (GoTrue Auth + public.users)
+        // Ensures both Website and Android App logins appear identically in Supabase & real-time monitor
         CoroutineScope(Dispatchers.IO).launch {
+            val cleanEmail = email.trim().lowercase()
+            val cleanProvider = provider.trim().lowercase()
+
+            // 0. Check live ban status first; if banned, immediately revoke local session
             try {
-                val authUrl = URL("https://trfpjmtmsmzljcssvxnn.supabase.co/auth/v1/signup")
-                val authConn = authUrl.openConnection() as HttpURLConnection
-                authConn.requestMethod = "POST"
-                authConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
-                authConn.setRequestProperty("Content-Type", "application/json")
-                authConn.doOutput = true
-                val authPayload = JSONObject().apply {
-                    put("email", email.trim().lowercase())
-                    put("password", "QwikSave_${email.trim().lowercase().hashCode()}_Secure!")
-                    put("data", JSONObject().apply {
-                        put("name", finalName)
-                        if (finalAge in 1..100) put("age", finalAge)
-                        put("gender", finalGender)
-                        put("provider", provider.trim().lowercase())
-                    })
+                val banUrl = URL("https://qwiksave.vercel.app/api/auth/check-ban?email=${URLEncoder.encode(cleanEmail, "UTF-8")}")
+                val banConn = banUrl.openConnection() as HttpURLConnection
+                banConn.connectTimeout = 4000
+                banConn.readTimeout = 4000
+                if (banConn.responseCode == 200) {
+                    val banJson = JSONObject(banConn.inputStream.bufferedReader().use { it.readText() })
+                    if (banJson.optBoolean("isBanned", false)) {
+                        withContext(Dispatchers.Main) {
+                            UserPreferences.clearAuth(context)
+                            Toast.makeText(context, "Account suspended: ${banJson.optString("reason", "Policy violation")}", Toast.LENGTH_LONG).show()
+                        }
+                        return@launch
+                    }
                 }
-                authConn.outputStream.use { it.write(authPayload.toString().toByteArray(Charsets.UTF_8)) }
-                authConn.responseCode
             } catch (_: Exception) {}
 
-            // 2. Also Upsert to Supabase public.users table (for table editor and ban checks)
+            // 1. Primary unified backend sync (/api/auth/sync -> syncs public.users AND Supabase Auth)
+            var backendSynced = false
             try {
-                val tableUrl = URL("https://trfpjmtmsmzljcssvxnn.supabase.co/rest/v1/users")
-                val tableConn = tableUrl.openConnection() as HttpURLConnection
-                tableConn.requestMethod = "POST"
-                tableConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
-                tableConn.setRequestProperty("Authorization", "Bearer sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
-                tableConn.setRequestProperty("Content-Type", "application/json")
-                tableConn.setRequestProperty("Prefer", "resolution=merge-duplicates")
-                tableConn.doOutput = true
-                val tablePayload = JSONObject().apply {
-                    put("id", "usr_${System.currentTimeMillis()}_${(1000..9999).random()}")
+                val syncUrl = URL("https://qwiksave.vercel.app/api/auth/sync")
+                val syncConn = syncUrl.openConnection() as HttpURLConnection
+                syncConn.connectTimeout = 5000
+                syncConn.readTimeout = 5000
+                syncConn.requestMethod = "POST"
+                syncConn.setRequestProperty("Content-Type", "application/json")
+                syncConn.doOutput = true
+                val syncPayload = JSONObject().apply {
                     put("name", finalName)
+                    put("email", cleanEmail)
+                    put("provider", cleanProvider)
                     if (finalAge in 1..100) put("age", finalAge)
-                    put("gender", finalGender)
-                    put("email", email.trim().lowercase())
-                    put("provider", provider.trim().lowercase())
-                    put("verified", true)
-                    put("role", if (email.trim().equals("priyalkumar01@gmail.com", ignoreCase = true)) "owner" else "user")
-                    put("is_banned", false)
+                    put("source", "android")
                 }
-                tableConn.outputStream.use { it.write(tablePayload.toString().toByteArray(Charsets.UTF_8)) }
-                tableConn.responseCode
+                syncConn.outputStream.use { it.write(syncPayload.toString().toByteArray(Charsets.UTF_8)) }
+                if (syncConn.responseCode in 200..299) {
+                    backendSynced = true
+                } else if (syncConn.responseCode == 403) {
+                    withContext(Dispatchers.Main) {
+                        UserPreferences.clearAuth(context)
+                        Toast.makeText(context, "Your account has been suspended by administration.", Toast.LENGTH_LONG).show()
+                    }
+                    return@launch
+                }
             } catch (_: Exception) {}
+
+            // 2. Direct Supabase GoTrue Auth fallback if backend was unreachable
+            if (!backendSynced) {
+                try {
+                    val authUrl = URL("https://trfpjmtmsmzljcssvxnn.supabase.co/auth/v1/signup")
+                    val authConn = authUrl.openConnection() as HttpURLConnection
+                    authConn.requestMethod = "POST"
+                    authConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                    authConn.setRequestProperty("Content-Type", "application/json")
+                    authConn.doOutput = true
+                    val authPayload = JSONObject().apply {
+                        put("email", cleanEmail)
+                        put("password", "QwikSave_${cleanEmail.hashCode()}_Secure!")
+                        put("data", JSONObject().apply {
+                            put("name", finalName)
+                            if (finalAge in 1..100) put("age", finalAge)
+                            put("provider", cleanProvider)
+                            put("source", "android")
+                            put("verified", true)
+                        })
+                    }
+                    authConn.outputStream.use { it.write(authPayload.toString().toByteArray(Charsets.UTF_8)) }
+                    authConn.responseCode
+                } catch (_: Exception) {}
+
+                // 3. Direct Supabase public.users upsert (without non-existent gender column)
+                try {
+                    val encEmail = URLEncoder.encode(cleanEmail, "UTF-8")
+                    val checkUrl = URL("https://trfpjmtmsmzljcssvxnn.supabase.co/rest/v1/users?email=ilike.$encEmail&select=id,is_banned")
+                    val checkConn = checkUrl.openConnection() as HttpURLConnection
+                    checkConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                    checkConn.setRequestProperty("Authorization", "Bearer sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                    var existingId: String? = null
+                    if (checkConn.responseCode == 200) {
+                        val arr = JSONArray(checkConn.inputStream.bufferedReader().use { it.readText() })
+                        if (arr.length() > 0) {
+                            existingId = arr.getJSONObject(0).optString("id", "")
+                        }
+                    }
+
+                    val nowIso = java.time.Instant.now().toString()
+                    if (!existingId.isNullOrBlank()) {
+                        val patchUrl = URL("https://trfpjmtmsmzljcssvxnn.supabase.co/rest/v1/users?email=ilike.$encEmail")
+                        val patchConn = patchUrl.openConnection() as HttpURLConnection
+                        patchConn.requestMethod = "PATCH"
+                        patchConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                        patchConn.setRequestProperty("Authorization", "Bearer sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                        patchConn.setRequestProperty("Content-Type", "application/json")
+                        patchConn.doOutput = true
+                        val patchPayload = JSONObject().apply {
+                            put("name", finalName)
+                            if (finalAge in 1..100) put("age", finalAge)
+                            put("provider", cleanProvider)
+                            put("verified", true)
+                            put("last_login_at", nowIso)
+                        }
+                        patchConn.outputStream.use { it.write(patchPayload.toString().toByteArray(Charsets.UTF_8)) }
+                        patchConn.responseCode
+                    } else {
+                        val tableUrl = URL("https://trfpjmtmsmzljcssvxnn.supabase.co/rest/v1/users")
+                        val tableConn = tableUrl.openConnection() as HttpURLConnection
+                        tableConn.requestMethod = "POST"
+                        tableConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                        tableConn.setRequestProperty("Authorization", "Bearer sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                        tableConn.setRequestProperty("Content-Type", "application/json")
+                        tableConn.setRequestProperty("Prefer", "resolution=merge-duplicates")
+                        tableConn.doOutput = true
+                        val isOwner = cleanEmail == "priyalkumar06@gmail.com" || cleanEmail == "priyalkumar01@gmail.com"
+                        val tablePayload = JSONObject().apply {
+                            put("id", "usr_${System.currentTimeMillis()}_${(1000..9999).random()}")
+                            put("name", finalName)
+                            if (finalAge in 1..100) put("age", finalAge)
+                            put("email", cleanEmail)
+                            put("provider", cleanProvider)
+                            put("verified", true)
+                            put("role", if (isOwner) "owner" else "user")
+                            put("is_banned", false)
+                            put("created_at", nowIso)
+                            put("last_login_at", nowIso)
+                        }
+                        tableConn.outputStream.use { it.write(tablePayload.toString().toByteArray(Charsets.UTF_8)) }
+                        tableConn.responseCode
+                    }
+                } catch (_: Exception) {}
+            }
         }
 
         Toast.makeText(context, "Welcome, $finalName! Verified via ${provider.replaceFirstChar { it.uppercase() }} ✓", Toast.LENGTH_SHORT).show()

@@ -1,19 +1,18 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { PDFDocument } from 'pdf-lib';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
 import { ToolAuthGate } from '@/components/ToolAuthGate';
 import { DotLoader } from '@/components/DotLoader';
+import { compressPdfFile, type CompressionProgress } from '@/lib/pdf-compressor';
 import {
   FileText,
   Upload,
   Download,
   Trash2,
   CheckCircle2,
-  Zap,
   Minimize2,
   FileCheck,
 } from 'lucide-react';
@@ -22,6 +21,7 @@ export default function CompressPdfPage() {
   const [file, setFile] = useState<File | null>(null);
   const [level, setLevel] = useState<'recommended' | 'extreme' | 'low'>('recommended');
   const [isCompressing, setIsCompressing] = useState(false);
+  const [progress, setProgress] = useState<CompressionProgress | null>(null);
   const [compressedBlob, setCompressedBlob] = useState<Blob | null>(null);
   const [compressedUrl, setCompressedUrl] = useState<string | null>(null);
   const [originalSize, setOriginalSize] = useState(0);
@@ -35,6 +35,8 @@ export default function CompressPdfPage() {
       setOriginalSize(f.size);
       setCompressedBlob(null);
       setCompressedUrl(null);
+      setCompressedSize(0);
+      setProgress(null);
     }
   };
 
@@ -42,25 +44,13 @@ export default function CompressPdfPage() {
     if (!file) return;
 
     setIsCompressing(true);
+    setProgress({ currentPage: 0, totalPages: 1, stage: 'Starting compression...', percent: 2 });
     try {
-      const buffer = await file.arrayBuffer();
-      const pdfDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+      const result = await compressPdfFile(file, level, (p) => setProgress(p));
 
-      // Strip redundant metadata to reduce footprint
-      pdfDoc.setTitle('');
-      pdfDoc.setAuthor('');
-      pdfDoc.setSubject('');
-      pdfDoc.setKeywords([]);
-      pdfDoc.setProducer('');
-      pdfDoc.setCreator('');
-
-      // Save with object stream optimization
-      const compressedBytes = await pdfDoc.save({ useObjectStreams: true });
-      const blob = new Blob([compressedBytes as unknown as BlobPart], { type: 'application/pdf' });
-
-      setCompressedBlob(blob);
-      setCompressedSize(blob.size);
-      const url = URL.createObjectURL(blob);
+      setCompressedBlob(result.blob);
+      setCompressedSize(result.compressedSize);
+      const url = URL.createObjectURL(result.blob);
       setCompressedUrl(url);
 
       const link = document.createElement('a');
@@ -71,7 +61,7 @@ export default function CompressPdfPage() {
       document.body.removeChild(link);
     } catch (e: any) {
       console.error('Compression error:', e);
-      alert('Unable to compress this PDF. File might be encrypted.');
+      alert('Unable to compress this PDF. File might be password-protected or corrupted.');
     } finally {
       setIsCompressing(false);
     }
@@ -80,7 +70,7 @@ export default function CompressPdfPage() {
   const formatFileSize = (bytes: number) => {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
   const percentSaved =
@@ -97,7 +87,7 @@ export default function CompressPdfPage() {
           <div className="text-center space-y-3 mb-8">
             <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[2px] text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
               <Minimize2 className="w-3.5 h-3.5" />
-              <span>Compress PDF — Free Online PDF Size Reducer</span>
+              <span>Compress PDF — Real Multi-Level Size Reducer</span>
             </div>
 
             <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight text-slate-900 dark:text-[#E8EDF5]">
@@ -105,11 +95,10 @@ export default function CompressPdfPage() {
             </h1>
 
             <p className="max-w-3xl mx-auto text-xs sm:text-sm text-slate-600 dark:text-[#94A3B8] leading-relaxed">
-              Reduce the file size of your PDF by 50-80% while maintaining optimal text and image clarity. Fast, client-side, and 100% private.
+              Reduce heavy 20–50+ MB PDFs by 40–85% with smart image DPI &amp; stream optimization while maintaining crisp text and visual clarity. Fast, client-side, and 100% private.
             </p>
           </div>
 
-          {/* Upload Dropzone */}
           <ToolAuthGate toolName="Compress PDF">
             <div
               onClick={() => fileInputRef.current?.click()}
@@ -142,7 +131,6 @@ export default function CompressPdfPage() {
           </ToolAuthGate>
         </section>
 
-        {/* Compress Settings Workspace */}
         {file && (
           <section className="py-8 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="bg-white dark:bg-[#141D2B] rounded-[2px] border border-slate-200 dark:border-[#263448] shadow-sm p-6 max-w-4xl mx-auto">
@@ -164,6 +152,8 @@ export default function CompressPdfPage() {
                   onClick={() => {
                     setFile(null);
                     setCompressedBlob(null);
+                    setCompressedSize(0);
+                    setProgress(null);
                   }}
                   className="p-1.5 rounded text-slate-400 hover:text-red-500 transition"
                   title="Remove"
@@ -172,24 +162,35 @@ export default function CompressPdfPage() {
                 </button>
               </div>
 
-              {/* Compression presets */}
               <div className="mb-6">
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-[#94A3B8] mb-3">
                   Compression Level
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {[
-                    { id: 'extreme', title: 'Extreme', desc: 'Less quality, high compression' },
-                    { id: 'recommended', title: 'Recommended', desc: 'Good quality, standard compression' },
-                    { id: 'low', title: 'Less Compression', desc: 'High quality, less compression' },
+                    {
+                      id: 'extreme',
+                      title: 'Extreme Compression',
+                      desc: 'Smallest file size (~70–85% smaller)',
+                    },
+                    {
+                      id: 'recommended',
+                      title: 'Recommended',
+                      desc: 'Sharp quality, strong reduction (~50–70% smaller)',
+                    },
+                    {
+                      id: 'low',
+                      title: 'Less Compression',
+                      desc: 'High visual clarity (~25–45% smaller)',
+                    },
                   ].map((p) => (
                     <button
                       key={p.id}
                       type="button"
                       onClick={() => setLevel(p.id as any)}
-                      className={`p-3 rounded-[2px] border text-left transition ${
+                      className={`p-3 rounded-[2px] border text-left transition cursor-pointer ${
                         level === p.id
-                          ? 'border-[#3B82F6] bg-blue-50/30 dark:bg-[#192536]'
+                          ? 'border-[#3B82F6] bg-blue-50/40 dark:bg-[#192536]'
                           : 'border-slate-200 dark:border-[#263448] bg-slate-50 dark:bg-[#111A29]'
                       }`}
                     >
@@ -204,8 +205,22 @@ export default function CompressPdfPage() {
                 </div>
               </div>
 
-              {/* Result banner */}
-              {compressedSize > 0 && (
+              {isCompressing && progress && (
+                <div className="mb-6 p-4 rounded-[2px] bg-blue-50/50 dark:bg-[#0F1623] border border-blue-200 dark:border-[#263448] space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-blue-700 dark:text-blue-300">
+                    <span>{progress.stage}</span>
+                    <span className="font-mono">{progress.percent}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-200 dark:bg-[#1E293B] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#3B82F6] transition-all duration-150"
+                      style={{ width: `${progress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {compressedSize > 0 && !isCompressing && (
                 <div className="p-4 rounded-[2px] bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 mb-6 flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
@@ -221,9 +236,8 @@ export default function CompressPdfPage() {
                 </div>
               )}
 
-              {/* CTA button */}
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-[#263448]">
-                {compressedUrl && (
+                {compressedUrl && compressedBlob && (
                   <a
                     href={compressedUrl}
                     download={`compressed_${file.name}`}
@@ -238,12 +252,12 @@ export default function CompressPdfPage() {
                   type="button"
                   disabled={isCompressing}
                   onClick={handleCompress}
-                  className="h-10 px-6 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-[#3B82F6] hover:bg-[#2563EB] disabled:bg-slate-300 dark:disabled:bg-[#1E293B] transition flex items-center gap-2"
+                  className="h-10 px-6 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-[#3B82F6] hover:bg-[#2563EB] disabled:bg-slate-300 dark:disabled:bg-[#1E293B] transition flex items-center gap-2 cursor-pointer"
                 >
                   {isCompressing ? (
                     <>
                       <DotLoader variant="inline" />
-                      <span>Optimizing PDF</span>
+                      <span>Compressing PDF...</span>
                     </>
                   ) : (
                     <>

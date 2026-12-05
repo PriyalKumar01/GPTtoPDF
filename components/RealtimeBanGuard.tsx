@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { Ban, ShieldAlert, FileWarning, LogOut } from 'lucide-react';
 import { clearAuthSession, getAuthSession } from '@/lib/auth-session';
 
+const OWNER_EMAILS = ['priyalkumar06@gmail.com', 'priyalkumar01@gmail.com'];
+
 export function RealtimeBanGuard() {
   const pathname = usePathname();
+  const lastTouchRef = useRef<number>(0);
   const [bannedData, setBannedData] = useState<{
     isBanned: boolean;
     reason: string;
@@ -20,20 +23,24 @@ export function RealtimeBanGuard() {
 
       if (!storedEmail.trim()) return;
 
-      // Skip master owner from ban checks
-      if (storedEmail.toLowerCase().trim() === 'priyalkumar06@gmail.com') return;
+      const normalized = storedEmail.toLowerCase().trim();
+      const now = Date.now();
+      const shouldTouch = now - lastTouchRef.current >= 25000;
+      if (shouldTouch) {
+        lastTouchRef.current = now;
+      }
 
       const res = await fetch(
-        `/api/auth/check-ban?email=${encodeURIComponent(storedEmail.trim())}`,
+        `/api/auth/check-ban?email=${encodeURIComponent(normalized)}${shouldTouch ? '&touch=1' : ''}`,
         { cache: 'no-store' }
       );
       if (!res.ok) return;
       const data = await res.json();
 
-      if (data.isBanned) {
-        // Immediately wipe auth session (localStorage, 30-day cookie, and all open tabs)
-        clearAuthSession();
+      if (OWNER_EMAILS.includes(normalized)) return;
 
+      if (data.isBanned) {
+        clearAuthSession();
         setBannedData({
           isBanned: true,
           reason:
@@ -41,6 +48,13 @@ export function RealtimeBanGuard() {
             'Violation of Qwik Save Terms & Conditions (unauthorized activity, policy breach, or falsified account details).',
           email: storedEmail,
         });
+        return;
+      }
+
+      // Automatically log out any device/browser whose session is not registered or not verified in Supabase
+      if (data.forceLogout || data.existsInSupabase === false || data.verified === false) {
+        clearAuthSession();
+        document.documentElement.classList.add('qs-needs-login');
       }
     } catch {
       // Silently ignore transient network failures

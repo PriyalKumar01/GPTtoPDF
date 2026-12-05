@@ -14,6 +14,7 @@ import {
   Images,
   ArrowRight,
   Sparkles,
+  PenTool,
 } from 'lucide-react';
 
 export default function PdfToolsHubPage() {
@@ -31,6 +32,13 @@ export default function PdfToolsHubPage() {
       href: '/pdf-tools/merge',
       icon: Layers,
       badge: 'Popular',
+    },
+    {
+      title: 'Sign Document',
+      description: 'Zoom preview any PDF or offer letter, extract your signature ink, and move, resize & rotate freely.',
+      href: '/pdf-tools/sign',
+      icon: PenTool,
+      badge: 'New',
     },
     {
       title: 'Compress PDF',

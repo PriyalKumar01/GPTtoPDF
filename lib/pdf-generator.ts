@@ -6,6 +6,99 @@ import { COLLEGE_STUDY_LOGO_B64 } from './college-study-logo-b64';
 import { APP_LOGO_BASE64 } from './app-logo-b64';
 import { QWIK_SAVE_BANNER_B64 } from './qwik-save-banner-b64';
 
+/**
+ * Checks if text contains characters outside WinAnsi (e.g. Hindi/Devanagari, Indic, Arabic, CJK, or extended math symbols)
+ * that jsPDF built-in fonts would otherwise corrupt into garbled ASCII bytes like "$A.M9>0G".
+ */
+function needsUnicodeCanvas(text: string): boolean {
+  if (!text) return false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    // Allow ASCII printable + newline/tab + common Latin-1 supplement (degree °, etc.)
+    if (code === 9 || code === 10 || code === 13) continue;
+    if (code >= 32 && code <= 126) continue;
+    if (code === 0x00b0 || code === 0x00b1 || code === 0x00d7 || code === 0x00f7 || code === 0x00b5 || code === 0x00b2 || code === 0x00b3) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Normalizes common Unicode punctuation into crisp WinAnsi equivalents when the rest of a line is pure Latin,
+ * while leaving actual non-Latin scripts (Devanagari, etc.) untouched for the Unicode Canvas renderer.
+ */
+function normalizeSafePunctuation(text: string): string {
+  return text
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/\u2022/g, '*')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\t/g, '  ');
+}
+
+/**
+ * Converts LaTeX math expressions (e.g. \boxed{HLB=\frac{A}{5}}) into clean readable academic notation
+ */
+function latexToReadable(expr: string): string {
+  let s = expr.trim();
+
+  // Unwrap \boxed{...}, \text{...}, \mathrm{...}, \mathbf{...}, \textit{...}
+  for (let pass = 0; pass < 3; pass++) {
+    s = s
+      .replace(/\\boxed\{([^{}]*)\}/g, '$1')
+      .replace(/\\(?:text|mathrm|mathbf|textit|textbf|operatorname)\{([^{}]*)\}/g, '$1')
+      .replace(/\\sqrt\{([^{}]*)\}/g, '√($1)')
+      .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, (_m, num, den) => {
+        const n = num.trim();
+        const d = den.trim();
+        const nWrap = n.includes(' ') || n.includes('+') || n.includes('-') ? `(${n})` : n;
+        const dWrap = d.includes(' ') || d.includes('+') || d.includes('-') ? `(${d})` : d;
+        return `${nWrap} / ${dWrap}`;
+      });
+  }
+
+  s = s
+    .replace(/\\times\b/g, '×')
+    .replace(/\\div\b/g, '÷')
+    .replace(/\\pm\b/g, '±')
+    .replace(/\\cdot\b/g, '·')
+    .replace(/\\approx\b/g, '≈')
+    .replace(/\\neq\b/g, '≠')
+    .replace(/\\leq?\b/g, '≤')
+    .replace(/\\geq?\b/g, '≥')
+    .replace(/\\rightarrow\b|\\to\b/g, '→')
+    .replace(/\\leftarrow\b/g, '←')
+    .replace(/\\Rightarrow\b/g, '⇒')
+    .replace(/\\leftrightarrow\b/g, '↔')
+    .replace(/\\infty\b/g, '∞')
+    .replace(/\\degree\b|\^\\circ/g, '°')
+    .replace(/\\alpha\b/g, 'α')
+    .replace(/\\beta\b/g, 'β')
+    .replace(/\\gamma\b/g, 'γ')
+    .replace(/\\delta\b/g, 'δ')
+    .replace(/\\Delta\b/g, 'Δ')
+    .replace(/\\theta\b/g, 'θ')
+    .replace(/\\lambda\b/g, 'λ')
+    .replace(/\\mu\b/g, 'μ')
+    .replace(/\\pi\b/g, 'π')
+    .replace(/\\sigma\b/g, 'σ')
+    .replace(/\\omega\b/g, 'ω')
+    .replace(/\\Omega\b/g, 'Ω')
+    .replace(/\\sum\b/g, 'Σ')
+    .replace(/\\left|\\right|\\big|\\Big/g, '')
+    .replace(/\^\{2\}|\^2\b/g, '²')
+    .replace(/\^\{3\}|\^3\b/g, '³')
+    .replace(/\^\{([^{}]+)\}/g, '^($1)')
+    .replace(/_\{([^{}]+)\}/g, '_$1')
+    .replace(/\\([a-zA-Z]+)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return s;
+}
+
 export class NotesPdfGenerator {
   private doc: jsPDF;
   private options: PdfOptions;
@@ -13,7 +106,7 @@ export class NotesPdfGenerator {
   private currentY: number;
   private marginX: number = 14;
   private marginTop: number = 14;
-  private marginBottom: number = 24; // leaves room for the footer pills without border clipping
+  private marginBottom: number = 24;
   private pageWidth: number;
   private pageHeight: number;
   private contentWidth: number;
@@ -70,6 +163,193 @@ export class NotesPdfGenerator {
   }
 
   /**
+   * Renders multi-script / Devanagari / extended-Unicode text cleanly via high-DPI browser Canvas
+   * so Hindi, regional scripts, and math symbols never turn into garbled "$A.M9>0G" bytes.
+   */
+  private renderUnicodeCanvasBlock(
+    text: string,
+    opts: {
+      maxWidthMm: number;
+      fontSizePt: number;
+      fontStyle?: 'normal' | 'bold' | 'italic';
+      colorHex?: string;
+      lineHeightMm: number;
+      fontFamilyCss?: string;
+    }
+  ): { lines: string[]; dataUrl: string; widthMm: number; heightMm: number; lineCount: number } | null {
+    if (typeof document === 'undefined') return null;
+    try {
+      const MM_TO_PX = 96 / 25.4;
+      const PT_TO_PX = 96 / 72;
+      const SCALE = 3.5; // High-DPI (~336 DPI) crisp output
+      const maxWidthPx = Math.max(40, opts.maxWidthMm * MM_TO_PX);
+      const fontSizePx = opts.fontSizePt * PT_TO_PX;
+      const lineHeightPx = opts.lineHeightMm * MM_TO_PX;
+      const fontFamily =
+        opts.fontFamilyCss ||
+        '"Nirmala UI", "Noto Sans Devanagari", "Noto Sans", "Segoe UI", system-ui, -apple-system, sans-serif';
+      const stylePrefix =
+        opts.fontStyle === 'bold'
+          ? '700 '
+          : opts.fontStyle === 'italic'
+          ? 'italic '
+          : '400 ';
+      const fontCss = `${stylePrefix}${fontSizePx}px ${fontFamily}`;
+
+      const measureCanvas = document.createElement('canvas');
+      const mCtx = measureCanvas.getContext('2d');
+      if (!mCtx) return null;
+      mCtx.font = fontCss;
+
+      // Word-wrap respecting explicit newlines & breaking overly long tokens cleanly
+      const wrappedLines: string[] = [];
+      const paragraphs = text.split('\n');
+      for (const para of paragraphs) {
+        if (!para.trim()) {
+          wrappedLines.push('');
+          continue;
+        }
+        const words = para.split(/\s+/);
+        let cur = '';
+        for (const w of words) {
+          const candidate = cur ? `${cur} ${w}` : w;
+          if (mCtx.measureText(candidate).width <= maxWidthPx) {
+            cur = candidate;
+          } else {
+            if (cur) wrappedLines.push(cur);
+            if (mCtx.measureText(w).width > maxWidthPx) {
+              // Break long word/URL character by character
+              let chunk = '';
+              for (const ch of w) {
+                if (mCtx.measureText(chunk + ch).width > maxWidthPx && chunk) {
+                  wrappedLines.push(chunk);
+                  chunk = ch;
+                } else {
+                  chunk += ch;
+                }
+              }
+              cur = chunk;
+            } else {
+              cur = w;
+            }
+          }
+        }
+        if (cur) wrappedLines.push(cur);
+      }
+
+      if (wrappedLines.length === 0) return null;
+
+      const totalHeightPx = Math.max(lineHeightPx, wrappedLines.length * lineHeightPx + 2);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.ceil(maxWidthPx * SCALE);
+      canvas.height = Math.ceil(totalHeightPx * SCALE);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+
+      ctx.scale(SCALE, SCALE);
+      ctx.font = fontCss;
+      ctx.fillStyle = opts.colorHex || '#1E293B';
+      ctx.textBaseline = 'top';
+
+      wrappedLines.forEach((lineStr, idx) => {
+        if (lineStr) {
+          ctx.fillText(lineStr, 0, idx * lineHeightPx + 0.5);
+        }
+      });
+
+      const dataUrl = canvas.toDataURL('image/png');
+      return {
+        lines: wrappedLines,
+        dataUrl,
+        widthMm: opts.maxWidthMm,
+        heightMm: totalHeightPx / MM_TO_PX,
+        lineCount: wrappedLines.length,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Unified text writer that uses vector jsPDF for WinAnsi Latin and seamlessly switches
+   * to high-DPI HarfBuzz Canvas rendering for Devanagari / Indic / Unicode math lines.
+   */
+  private drawSmartText(
+    rawText: string,
+    x: number,
+    y: number,
+    opts: {
+      maxWidth: number;
+      fontSize: number;
+      fontStyle?: 'normal' | 'bold' | 'italic';
+      color?: [number, number, number];
+      lineH: number;
+      font?: string;
+    }
+  ): number {
+    const color = opts.color || [30, 41, 59];
+    const font = opts.font || this.baseFont;
+    const style = opts.fontStyle || 'normal';
+
+    const preNormalized = normalizeSafePunctuation(rawText);
+
+    if (needsUnicodeCanvas(preNormalized)) {
+      const hex = `#${color.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+      const rendered = this.renderUnicodeCanvasBlock(preNormalized, {
+        maxWidthMm: opts.maxWidth,
+        fontSizePt: opts.fontSize,
+        fontStyle: style,
+        colorHex: hex,
+        lineHeightMm: opts.lineH,
+      });
+      if (rendered) {
+        // jsPDF baseline for text(lines, x, y) is near top + ~fontSize*0.28mm, so offset slightly upward
+        const topOffset = Math.max(0, opts.fontSize * 0.25);
+        this.doc.addImage(rendered.dataUrl, 'PNG', x, y - topOffset, rendered.widthMm, rendered.heightMm);
+        return rendered.heightMm;
+      }
+    }
+
+    this.doc.setFont(font, style);
+    this.doc.setFontSize(opts.fontSize);
+    this.doc.setTextColor(color[0], color[1], color[2]);
+    const lines = this.doc.splitTextToSize(preNormalized, opts.maxWidth);
+    this.doc.text(lines, x, y);
+    return lines.length * opts.lineH;
+  }
+
+  /**
+   * Measures height & lines accurately whether pure Latin or Unicode Canvas
+   */
+  private measureSmartText(
+    rawText: string,
+    opts: {
+      maxWidth: number;
+      fontSize: number;
+      fontStyle?: 'normal' | 'bold' | 'italic';
+      lineH: number;
+      font?: string;
+    }
+  ): { lineCount: number; heightMm: number } {
+    const preNormalized = normalizeSafePunctuation(rawText);
+    if (needsUnicodeCanvas(preNormalized)) {
+      const rendered = this.renderUnicodeCanvasBlock(preNormalized, {
+        maxWidthMm: opts.maxWidth,
+        fontSizePt: opts.fontSize,
+        fontStyle: opts.fontStyle || 'normal',
+        lineHeightMm: opts.lineH,
+      });
+      if (rendered) {
+        return { lineCount: rendered.lineCount, heightMm: rendered.heightMm };
+      }
+    }
+    this.doc.setFont(opts.font || this.baseFont, opts.fontStyle || 'normal');
+    this.doc.setFontSize(opts.fontSize);
+    const lines = this.doc.splitTextToSize(preNormalized, opts.maxWidth);
+    return { lineCount: lines.length, heightMm: lines.length * opts.lineH };
+  }
+
+  /**
    * Renders the polished College Study partner badge with logo & tagline ("Your Study Hub")
    */
   private drawCollegeStudyBadge(x: number, y: number, compact = false) {
@@ -77,7 +357,6 @@ export class NotesPdfGenerator {
       const badgeW = compact ? 47 : 51;
       const badgeH = compact ? 10.6 : 13.0;
 
-      // Frosted subtle header pill with left blue academic accent
       this.doc.setFillColor(248, 250, 252);
       this.doc.setDrawColor(203, 213, 225);
       this.doc.setLineWidth(0.22);
@@ -88,14 +367,7 @@ export class NotesPdfGenerator {
 
       const logoSize = compact ? 7.8 : 9.6;
       const logoY = y + (badgeH - logoSize) / 2;
-      this.doc.addImage(
-        COLLEGE_STUDY_LOGO_B64,
-        'JPEG',
-        x + 2.2,
-        logoY,
-        logoSize,
-        logoSize
-      );
+      this.doc.addImage(COLLEGE_STUDY_LOGO_B64, 'JPEG', x + 2.2, logoY, logoSize, logoSize);
 
       const textX = x + 2.2 + logoSize + 2.0;
       if (!compact) {
@@ -136,16 +408,23 @@ export class NotesPdfGenerator {
   }
 
   /**
-   * Cleans inline asterisks, backticks, and math delimiters for pure text rendering
+   * Cleans inline markdown, HTML entities, PUA tokens, and formats LaTeX math into clean readable text.
    */
   private cleanText(raw: string): string {
     if (!raw) return '';
     return raw
-      .replace(/#{1,6}\s+/g, '') // strip leading markdown heading hashes
+      // Strip Private Use Area tokens & citation artifacts if any survived extraction
+      .replace(/\ue200[\s\S]*?\ue201/g, '')
+      .replace(/[\uE000-\uF8FF]/g, '')
+      .replace(/【\d+(?:†[^】]*)?】/g, '')
+      .replace(/The output of this (?:plugin|tool|action) was redacted\.?/gi, '')
+      // Markdown formatting
+      .replace(/#{1,6}\s+/g, '')
       .replace(/\*\*(.*?)\*\*/g, '$1')
       .replace(/\*(.*?)\*/g, '$1')
       .replace(/`([^`]+)`/g, '$1')
       .replace(/\[(.*?)\]\(.*?\)/g, '$1')
+      // Entities
       .replace(/&#x20;/g, ' ')
       .replace(/&nbsp;/g, ' ')
       .replace(/&amp;/g, '&')
@@ -153,10 +432,16 @@ export class NotesPdfGenerator {
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
       .replace(/&#39;/g, "'")
-      .replace(/\$\$(.*?)\$\$/g, '$1')
-      .replace(/\$(.*?)\$/g, '$1')
-      .replace(/<[^>]+>/g, '') // remove any residual HTML or XML tags (<text...>, </text>, etc.)
-      .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ''); // strip surrogate emojis that turn into garbage characters
+      // LaTeX display & inline math blocks -> crisp readable notation
+      .replace(/\\\[([\s\S]*?)\\\]/g, (_m, expr) => latexToReadable(expr))
+      .replace(/\\\(([\s\S]*?)\\\)/g, (_m, expr) => latexToReadable(expr))
+      .replace(/\$\$([\s\S]*?)\$\$/g, (_m, expr) => latexToReadable(expr))
+      .replace(/\$([^$\n]+?)\$/g, (_m, expr) => latexToReadable(expr))
+      // Any residual HTML/XML tags & surrogate emoji pairs
+      .replace(/<[^>]+>/g, '')
+      .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '')
+      .replace(/\t/g, '  ')
+      .trim();
   }
 
   /**
@@ -171,19 +456,19 @@ export class NotesPdfGenerator {
     const badgeX = this.pageWidth - this.marginX - badgeW;
     const badgeY = this.marginTop - 1;
 
-    // 1. Polished College Study Partner Badge with Logo & Tagline on Right Top
     this.drawCollegeStudyBadge(badgeX, badgeY, false);
 
-    // 2. Document Title (wrapped so it never overlaps the right-side partner badge)
     const titleWidth = this.contentWidth - badgeW - 6;
-    this.doc.setFont(this.baseFont, 'bold');
-    this.doc.setFontSize(scale.h1 + 1.0);
-    this.doc.setTextColor(15, 23, 42);
-    const titleLines = this.doc.splitTextToSize(this.conversation.title, titleWidth);
-    this.doc.text(titleLines, this.marginX, this.currentY + 2.5);
-    this.currentY += titleLines.length * 4.5 + 1.8;
+    const cleanTitle = this.cleanText(this.conversation.title || 'AI Study Notes');
+    const titleH = this.drawSmartText(cleanTitle, this.marginX, this.currentY + 2.5, {
+      maxWidth: titleWidth,
+      fontSize: scale.h1 + 1.0,
+      fontStyle: 'bold',
+      color: [15, 23, 42],
+      lineH: 4.5,
+    });
+    this.currentY += Math.max(4.5, titleH) + 1.8;
 
-    // 3. Subtitle / Export Metadata
     if (this.options.includeDate) {
       this.doc.setFont(this.baseFont, 'normal');
       this.doc.setFontSize(7.2);
@@ -193,15 +478,12 @@ export class NotesPdfGenerator {
         month: 'short',
         day: 'numeric',
       });
-      const metaText = `${dateStr} • Typeset for Academic Study`;
-      this.doc.text(metaText, this.marginX, this.currentY);
+      this.doc.text(`${dateStr} - Typeset for Academic Study`, this.marginX, this.currentY);
       this.currentY += 3.2;
     }
 
-    // Clear badge height
     this.currentY = Math.max(this.currentY, badgeY + badgeH + 2.5);
 
-    // 4. Header Divider Line
     this.doc.setDrawColor(226, 232, 240);
     this.doc.setLineWidth(0.2);
     this.doc.line(this.marginX, this.currentY, this.marginX + this.contentWidth, this.currentY);
@@ -275,9 +557,9 @@ export class NotesPdfGenerator {
   }
 
   /**
-   * Academic Question / Topic Heading (also renders user-attached images cleanly)
+   * Academic Question / Topic Heading (renders both WinAnsi and Devanagari/Unicode cleanly)
    */
-  private renderUserBox(content: string, authorName?: string) {
+  private renderUserBox(content: string) {
     if (!this.options.includeUserMessages) return;
 
     const attachedImgs: Array<{ alt: string; src: string }> = [];
@@ -296,10 +578,13 @@ export class NotesPdfGenerator {
     const cleanPrompt = this.cleanText(textWithoutImgs);
 
     if (cleanPrompt) {
-      this.doc.setFont(this.baseFont, 'bold');
-      this.doc.setFontSize(scale.h3);
-      const lines = this.doc.splitTextToSize(cleanPrompt, this.contentWidth - 9);
-      const boxHeight = lines.length * (scale.lineH + 0.35) + 4.8;
+      const m = this.measureSmartText(cleanPrompt, {
+        maxWidth: this.contentWidth - 9,
+        fontSize: scale.h3,
+        fontStyle: 'bold',
+        lineH: scale.lineH + 0.35,
+      });
+      const boxHeight = m.heightMm + 4.8;
 
       this.checkBreak(boxHeight + 2.5);
 
@@ -311,10 +596,13 @@ export class NotesPdfGenerator {
       this.doc.setFillColor(37, 99, 235);
       this.doc.rect(this.marginX, this.currentY, 2.2, boxHeight, 'F');
 
-      this.doc.setFont(this.baseFont, 'bold');
-      this.doc.setFontSize(scale.h3);
-      this.doc.setTextColor(15, 23, 42);
-      this.doc.text(lines, this.marginX + 5.5, this.currentY + 4.5);
+      this.drawSmartText(cleanPrompt, this.marginX + 5.5, this.currentY + 4.5, {
+        maxWidth: this.contentWidth - 9,
+        fontSize: scale.h3,
+        fontStyle: 'bold',
+        color: [15, 23, 42],
+        lineH: scale.lineH + 0.35,
+      });
 
       this.currentY += boxHeight + 2.8;
     }
@@ -325,25 +613,35 @@ export class NotesPdfGenerator {
   }
 
   /**
-   * Markdown Content Stream for Academic Explanations (Strictly eliminates 'ASSISTANT' label)
+   * Renders multi-line display math blocks (\[ ... \] or $$ ... $$) cleanly
    */
-  private renderAssistantContent(content: string, authorName?: string) {
+  private normalizeDisplayMathBlocks(raw: string): string {
+    return raw
+      .replace(/\\\[([\s\S]*?)\\\]/g, (_m, expr) => `\n${latexToReadable(expr)}\n`)
+      .replace(/\$\$([\s\S]*?)\$\$/g, (_m, expr) => `\n${latexToReadable(expr)}\n`);
+  }
+
+  /**
+   * Markdown Content Stream for Academic Explanations
+   */
+  private renderAssistantContent(content: string) {
     if (!this.options.includeAssistantMessages) return;
 
     const scale = this.getScale();
     this.checkBreak(4);
 
-    // Strip any raw XML tags (Entity, divider, citation) before message rendering
+    // Strip any raw XML tags & redacted notices
     content = content
       .replace(/<Entity[^>]*\/?>/gi, '')
       .replace(/<divider[^>]*\/?>/gi, '')
-      .replace(/<citation[^>]*\/?>/gi, '');
+      .replace(/<citation[^>]*\/?>/gi, '')
+      .replace(/^[ \t]*The output of this (?:plugin|tool|action) was redacted\.?[ \t]*$/gim, '')
+      .replace(/The output of this (?:plugin|tool|action) was redacted\.?/gi, '');
 
-    // 1. Extract all embedded images (Markdown ![alt](url)) safely into a tokenized map
+    // Extract embedded images into tokens
     const imgTokenMap = new Map<string, { alt: string; src: string }>();
     let tokenIndex = 0;
 
-    // Robust tokenization of markdown images
     let normalized = content.replace(/!\[([\s\S]*?)\]\s*\(([\s\S]*?)\)/gi, (match, alt, src) => {
       const cleanSrc = src.replace(/[\r\n\s]+/g, '').trim();
       const cleanAlt = (alt || '').replace(/\s+logo\b/gi, '').replace(/^diagram:\s*/i, '').trim();
@@ -355,10 +653,19 @@ export class NotesPdfGenerator {
       return match;
     });
 
-    // 2. Strictly purge any remaining raw base64 data URLs anywhere in the content to guarantee zero raw text dumps
     normalized = normalized
       .replace(/data:image\/[^;\s"'>]+;base64,[A-Za-z0-9+/=\s\r\n_-]+/gi, '')
       .replace(/!\[([^\]]*)\]\s*\(\s*\)/g, '');
+
+    // Format multi-line LaTeX math blocks outside fenced code blocks
+    const codeStash: string[] = [];
+    normalized = normalized.replace(/```[\s\S]*?```/g, (blk) => {
+      const tok = `__CODE_STASH_${codeStash.length}__`;
+      codeStash.push(blk);
+      return tok;
+    });
+    normalized = this.normalizeDisplayMathBlocks(normalized);
+    normalized = normalized.replace(/__CODE_STASH_(\d+)__/g, (_m, idx) => codeStash[Number(idx)] || '');
 
     const rawLines = normalized.split('\n');
     let i = 0;
@@ -367,7 +674,6 @@ export class NotesPdfGenerator {
       const line = rawLines[i];
       const trimmed = line.trim();
 
-      // Skip empty lines or pure raw base64 leftover artifacts (never skip our internal image tokens)
       if (
         (!trimmed.startsWith('__IMG_DIAGRAM_TOKEN_') &&
           trimmed.length >= 24 &&
@@ -375,13 +681,14 @@ export class NotesPdfGenerator {
           !trimmed.includes(' ')) ||
         trimmed.startsWith('![Diagram:') ||
         trimmed.startsWith('data:image') ||
-        (trimmed.startsWith('![') && trimmed.includes('data:image/'))
+        (trimmed.startsWith('![') && trimmed.includes('data:image/')) ||
+        /^The output of this (?:plugin|tool|action) was redacted\.?$/i.test(trimmed)
       ) {
         i++;
         continue;
       }
 
-      // 1. Table
+      // 1. Table (supports Hindi/Unicode cells via Canvas overlay inside autoTable didDrawCell)
       if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
         const tableLines: string[] = [];
         while (i < rawLines.length && rawLines[i].trim().startsWith('|') && rawLines[i].trim().endsWith('|')) {
@@ -394,8 +701,39 @@ export class NotesPdfGenerator {
           const parseRow = (l: string) =>
             l.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => this.cleanText(c.trim()));
 
-          const head = [parseRow(tableLines[0])];
-          const body = tableLines.slice(2).map(parseRow).filter((r) => r.some((c) => c.length > 0));
+          const rawHead = parseRow(tableLines[0]);
+          const rawBody = tableLines.slice(2).map(parseRow).filter((r) => r.some((c) => c.length > 0));
+          const colCount = Math.max(rawHead.length, ...rawBody.map((r) => r.length), 1);
+          const estColWidthMm = Math.max(20, this.contentWidth / colCount - 4);
+
+          const unicodeOverlays = new Map<string, { dataUrl: string; w: number; h: number }>();
+
+          const prepCell = (val: string, key: string, isHead: boolean): string => {
+            const norm = normalizeSafePunctuation(val);
+            if (!needsUnicodeCanvas(norm)) return norm;
+            const rendered = this.renderUnicodeCanvasBlock(norm, {
+              maxWidthMm: estColWidthMm,
+              fontSizePt: scale.body - 1,
+              fontStyle: isHead ? 'bold' : 'normal',
+              colorHex: isHead ? '#0F172A' : '#1E293B',
+              lineHeightMm: scale.lineH - 0.1,
+            });
+            if (rendered) {
+              unicodeOverlays.set(key, {
+                dataUrl: rendered.dataUrl,
+                w: rendered.widthMm,
+                h: rendered.heightMm,
+              });
+              // Provide placeholder lines so autoTable reserves exact vertical height
+              return rendered.lines.map(() => ' ').join('\n');
+            }
+            return norm;
+          };
+
+          const head = [rawHead.map((c, cIdx) => prepCell(c, `head-0-${cIdx}`, true))];
+          const body = rawBody.map((row, rIdx) =>
+            row.map((c, cIdx) => prepCell(c, `body-${rIdx}-${cIdx}`, false))
+          );
 
           autoTable(this.doc, {
             head,
@@ -422,6 +760,17 @@ export class NotesPdfGenerator {
             },
             tableLineColor: [226, 232, 240],
             tableLineWidth: 0.15,
+            didDrawCell: (data) => {
+              const key = `${data.section}-${data.row.index}-${data.column.index}`;
+              const overlay = unicodeOverlays.get(key);
+              if (overlay) {
+                const pad = 1.6;
+                const availW = Math.max(8, data.cell.width - pad * 2);
+                const drawW = Math.min(availW, overlay.w);
+                const drawH = overlay.h * (drawW / overlay.w);
+                this.doc.addImage(overlay.dataUrl, 'PNG', data.cell.x + pad, data.cell.y + pad, drawW, drawH);
+              }
+            },
           });
 
           const finalY = (this.doc as any).lastAutoTable?.finalY;
@@ -430,7 +779,7 @@ export class NotesPdfGenerator {
         continue;
       }
 
-      // 2. Code Block
+      // 2. Code Block (paginated safely so long code blocks never clip past footer)
       if (trimmed.startsWith('```')) {
         const codeLines: string[] = [];
         i++;
@@ -440,27 +789,45 @@ export class NotesPdfGenerator {
         }
         i++; // skip closing ```
 
-        if (this.options.includeCodeBlocks) {
-          const codeText = codeLines.join('\n');
+        if (this.options.includeCodeBlocks && codeLines.length > 0) {
+          const codeText = codeLines.join('\n').replace(/\t/g, '  ');
           this.doc.setFont('courier', 'normal');
           this.doc.setFontSize(scale.body - 1);
-          const splitCode = this.doc.splitTextToSize(codeText, this.contentWidth - 6);
-          const boxH = splitCode.length * (scale.lineH - 0.2) + 4;
+          const lineStep = scale.lineH - 0.2;
+          const allSplit: string[] = this.doc.splitTextToSize(
+            normalizeSafePunctuation(codeText),
+            this.contentWidth - 6
+          );
 
-          this.checkBreak(Math.min(boxH, 30));
-          this.doc.setFillColor(248, 250, 252);
-          this.doc.setDrawColor(226, 232, 240);
-          this.doc.setLineWidth(0.2);
-          this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, boxH, 1, 1, 'FD');
+          let lineOffset = 0;
+          while (lineOffset < allSplit.length) {
+            const availH = this.pageHeight - this.marginBottom - this.currentY - 5;
+            const maxFitLines = Math.max(1, Math.floor(availH / lineStep));
+            if (availH < 12) {
+              this.doc.addPage();
+              this.currentY = this.options.partnerBadgeScope === 'all-pages' ? 23.5 : this.marginTop;
+              continue;
+            }
+            const chunk = allSplit.slice(lineOffset, lineOffset + maxFitLines);
+            const boxH = chunk.length * lineStep + 4;
 
-          this.doc.setTextColor(30, 41, 59);
-          this.doc.text(splitCode, this.marginX + 3, this.currentY + 3.5);
-          this.currentY += boxH + 2.0;
+            this.doc.setFillColor(248, 250, 252);
+            this.doc.setDrawColor(226, 232, 240);
+            this.doc.setLineWidth(0.2);
+            this.doc.roundedRect(this.marginX, this.currentY, this.contentWidth, boxH, 1, 1, 'FD');
+
+            this.doc.setFont('courier', 'normal');
+            this.doc.setFontSize(scale.body - 1);
+            this.doc.setTextColor(30, 41, 59);
+            this.doc.text(chunk, this.marginX + 3, this.currentY + 3.5);
+            this.currentY += boxH + 2.0;
+            lineOffset += chunk.length;
+          }
         }
         continue;
       }
 
-      // 2b. Markdown Images & Diagrams (collect consecutive images & pack side-by-side)
+      // 2b. Markdown Images & Diagrams
       const isImageLine = (t: string) =>
         /^__IMG_DIAGRAM_TOKEN_(\d+)__$/.test(t) ||
         /^!\[(.*?)\]\s*\((data:image\/[^;]+;base64,[^)]+|https?:\/\/[^)]+)\)$/i.test(t);
@@ -470,7 +837,6 @@ export class NotesPdfGenerator {
         while (i < rawLines.length) {
           const cur = rawLines[i].trim();
           if (cur === '') {
-            // Look ahead past blank lines for another consecutive image
             let nextIdx = i + 1;
             while (nextIdx < rawLines.length && rawLines[nextIdx].trim() === '') nextIdx++;
             if (nextIdx < rawLines.length && isImageLine(rawLines[nextIdx].trim())) {
@@ -501,17 +867,25 @@ export class NotesPdfGenerator {
         continue;
       }
 
-      // 3. Headings (pack consecutive short subheadings + optional 1-line summary into 2 columns)
+      // 3. Headings
       if (line.startsWith('# ')) {
-        this.checkBreak(9);
-        this.currentY += 1.4;
-        this.doc.setFont(this.baseFont, 'bold');
-        this.doc.setFontSize(scale.h1);
-        this.doc.setTextColor(15, 23, 42);
         const text = this.cleanText(line.slice(2));
-        const hLines = this.doc.splitTextToSize(text, this.contentWidth);
-        this.doc.text(hLines, this.marginX, this.currentY);
-        this.currentY += hLines.length * 4.2 + 1.6;
+        const m = this.measureSmartText(text, {
+          maxWidth: this.contentWidth,
+          fontSize: scale.h1,
+          fontStyle: 'bold',
+          lineH: 4.2,
+        });
+        this.checkBreak(m.heightMm + 3);
+        this.currentY += 1.4;
+        const h = this.drawSmartText(text, this.marginX, this.currentY, {
+          maxWidth: this.contentWidth,
+          fontSize: scale.h1,
+          fontStyle: 'bold',
+          color: [15, 23, 42],
+          lineH: 4.2,
+        });
+        this.currentY += h + 1.6;
         i++;
         continue;
       }
@@ -528,18 +902,17 @@ export class NotesPdfGenerator {
           const match = cur.match(/^(#{2,3})\s+(.*)$/);
           if (!match) return null;
           const title = this.cleanText(match[2]);
-          if (title.length > 42) return null;
+          if (title.length > 42 || needsUnicodeCanvas(title)) return null;
           let k = startIdx + 1;
           while (k < rawLines.length && rawLines[k].trim() === '') k++;
           const nextTrim = k < rawLines.length ? rawLines[k].trim() : '';
-          // Next line is another heading immediately -> short heading-only card
           if (/^#{2,3}\s+/.test(nextTrim)) {
             return { title, sub: '', nextIdx: k, level: match[1].length };
           }
-          // Check if single short plain/bullet line follows, and right after it is another heading
           if (
             nextTrim &&
             nextTrim.length <= 48 &&
+            !needsUnicodeCanvas(nextTrim) &&
             !nextTrim.startsWith('```') &&
             !nextTrim.startsWith('|') &&
             !/^__IMG_DIAGRAM_TOKEN_/.test(nextTrim) &&
@@ -567,10 +940,9 @@ export class NotesPdfGenerator {
           blocks.push({ title: parsed.title, sub: parsed.sub, level: parsed.level });
           scan = parsed.nextIdx;
         }
-        // Check trailing heading of the short sequence
         if (blocks.length >= 1 && scan < rawLines.length) {
           const tailMatch = rawLines[scan].trim().match(/^(#{2,3})\s+(.*)$/);
-          if (tailMatch && this.cleanText(tailMatch[2]).length <= 42) {
+          if (tailMatch && this.cleanText(tailMatch[2]).length <= 42 && !needsUnicodeCanvas(tailMatch[2])) {
             let k = scan + 1;
             while (k < rawLines.length && rawLines[k].trim() === '') k++;
             const nt = k < rawLines.length ? rawLines[k].trim() : '';
@@ -579,6 +951,7 @@ export class NotesPdfGenerator {
               scan = k;
             } else if (
               nt.length <= 48 &&
+              !needsUnicodeCanvas(nt) &&
               !nt.startsWith('```') &&
               !nt.startsWith('|') &&
               !/^__IMG_DIAGRAM_TOKEN_/.test(nt) &&
@@ -653,25 +1026,41 @@ export class NotesPdfGenerator {
         }
 
         if (headingLevel === 2) {
-          this.checkBreak(8);
-          this.currentY += 1.2;
-          this.doc.setFont(this.baseFont, 'bold');
-          this.doc.setFontSize(scale.h2);
-          this.doc.setTextColor(15, 23, 42);
           const text = this.cleanText(line.slice(3));
-          const hLines = this.doc.splitTextToSize(text, this.contentWidth);
-          this.doc.text(hLines, this.marginX, this.currentY);
-          this.currentY += hLines.length * 3.7 + 1.3;
+          const m = this.measureSmartText(text, {
+            maxWidth: this.contentWidth,
+            fontSize: scale.h2,
+            fontStyle: 'bold',
+            lineH: 3.7,
+          });
+          this.checkBreak(m.heightMm + 3);
+          this.currentY += 1.2;
+          const h = this.drawSmartText(text, this.marginX, this.currentY, {
+            maxWidth: this.contentWidth,
+            fontSize: scale.h2,
+            fontStyle: 'bold',
+            color: [15, 23, 42],
+            lineH: 3.7,
+          });
+          this.currentY += h + 1.3;
         } else {
-          this.checkBreak(7);
-          this.currentY += 1.0;
-          this.doc.setFont(this.baseFont, 'bold');
-          this.doc.setFontSize(scale.h3);
-          this.doc.setTextColor(15, 23, 42);
           const text = this.cleanText(line.slice(4));
-          const hLines = this.doc.splitTextToSize(text, this.contentWidth);
-          this.doc.text(hLines, this.marginX, this.currentY);
-          this.currentY += hLines.length * 3.4 + 1.1;
+          const m = this.measureSmartText(text, {
+            maxWidth: this.contentWidth,
+            fontSize: scale.h3,
+            fontStyle: 'bold',
+            lineH: 3.4,
+          });
+          this.checkBreak(m.heightMm + 2.5);
+          this.currentY += 1.0;
+          const h = this.drawSmartText(text, this.marginX, this.currentY, {
+            maxWidth: this.contentWidth,
+            fontSize: scale.h3,
+            fontStyle: 'bold',
+            color: [15, 23, 42],
+            lineH: 3.4,
+          });
+          this.currentY += h + 1.1;
         }
         i++;
         continue;
@@ -680,10 +1069,13 @@ export class NotesPdfGenerator {
       // 4. Callout / Blockquote
       if (line.startsWith('>')) {
         const qText = this.cleanText(line.replace(/^>\s*/, ''));
-        this.doc.setFont(this.baseFont, 'italic');
-        this.doc.setFontSize(scale.body - 0.5);
-        const qLines = this.doc.splitTextToSize(qText, this.contentWidth - 8);
-        const qBoxH = qLines.length * scale.lineH + 3.5;
+        const m = this.measureSmartText(qText, {
+          maxWidth: this.contentWidth - 8,
+          fontSize: scale.body - 0.5,
+          fontStyle: 'italic',
+          lineH: scale.lineH,
+        });
+        const qBoxH = m.heightMm + 3.5;
         this.checkBreak(qBoxH + 2);
 
         this.doc.setFillColor(248, 250, 252);
@@ -694,8 +1086,13 @@ export class NotesPdfGenerator {
         this.doc.setFillColor(59, 130, 246);
         this.doc.rect(this.marginX, this.currentY, 1.2, qBoxH, 'F');
 
-        this.doc.setTextColor(71, 85, 105);
-        this.doc.text(qLines, this.marginX + 4, this.currentY + 3.2);
+        this.drawSmartText(qText, this.marginX + 4, this.currentY + 3.2, {
+          maxWidth: this.contentWidth - 8,
+          fontSize: scale.body - 0.5,
+          fontStyle: 'italic',
+          color: [71, 85, 105],
+          lineH: scale.lineH,
+        });
         this.currentY += qBoxH + 2.5;
         i++;
         continue;
@@ -713,7 +1110,7 @@ export class NotesPdfGenerator {
         continue;
       }
 
-      // 6. Numbered List (pack consecutive short numbered items into 2 columns to save pages)
+      // 6. Numbered List
       const numMatch = line.trim().match(/^(\d+)\.\s+(.*)/);
       if (numMatch) {
         const shortRun: Array<{ num: string; text: string }> = [];
@@ -730,7 +1127,7 @@ export class NotesPdfGenerator {
           const m = curT.match(/^(\d+)\.\s+(.*)/);
           if (!m) break;
           const cleanIt = this.cleanText(m[2]);
-          if (cleanIt.length > 48) break;
+          if (cleanIt.length > 48 || needsUnicodeCanvas(cleanIt)) break;
           shortRun.push({ num: m[1], text: cleanIt });
           k++;
         }
@@ -769,27 +1166,33 @@ export class NotesPdfGenerator {
           continue;
         }
 
-        this.doc.setFont(this.baseFont, 'normal');
-        this.doc.setFontSize(scale.body);
         const cleanItem = this.cleanText(numMatch[2]);
-        const itemLines = this.doc.splitTextToSize(cleanItem, this.contentWidth - 6);
-        const itemHeight = itemLines.length * scale.lineH;
-
-        this.checkBreak(itemHeight + 1.0);
+        const m = this.measureSmartText(cleanItem, {
+          maxWidth: this.contentWidth - 6,
+          fontSize: scale.body,
+          fontStyle: 'normal',
+          lineH: scale.lineH,
+        });
+        this.checkBreak(m.heightMm + 1.0);
         this.doc.setFont(this.baseFont, 'bold');
+        this.doc.setFontSize(scale.body);
         this.doc.setTextColor(37, 99, 235);
         this.doc.text(`${numMatch[1]}.`, this.marginX, this.currentY);
 
-        this.doc.setFont(this.baseFont, 'normal');
-        this.doc.setTextColor(30, 41, 59);
-        this.doc.text(itemLines, this.marginX + 5, this.currentY);
-        this.currentY += itemHeight + 1.0;
+        const drawnH = this.drawSmartText(cleanItem, this.marginX + 5, this.currentY, {
+          maxWidth: this.contentWidth - 6,
+          fontSize: scale.body,
+          fontStyle: 'normal',
+          color: [30, 41, 59],
+          lineH: scale.lineH,
+        });
+        this.currentY += drawnH + 1.0;
         i++;
         continue;
       }
 
-      // 7. Bullet List (pack consecutive short bullets into 2 columns to utilize right-side space)
-      if (line.trim().startsWith('- ') || line.trim().startsWith('* ')) {
+      // 7. Bullet List
+      if (line.trim().startsWith('- ') || line.trim().startsWith('* ') || line.trim().startsWith('• ')) {
         const shortBullets: string[] = [];
         let k = i;
         while (k < rawLines.length) {
@@ -797,16 +1200,18 @@ export class NotesPdfGenerator {
           if (curT === '') {
             if (
               k + 1 < rawLines.length &&
-              (rawLines[k + 1].trim().startsWith('- ') || rawLines[k + 1].trim().startsWith('* '))
+              (rawLines[k + 1].trim().startsWith('- ') ||
+                rawLines[k + 1].trim().startsWith('* ') ||
+                rawLines[k + 1].trim().startsWith('• '))
             ) {
               k++;
               continue;
             }
             break;
           }
-          if (!curT.startsWith('- ') && !curT.startsWith('* ')) break;
-          const cleanB = this.cleanText(curT.replace(/^[-*]\s+/, ''));
-          if (cleanB.length > 48) break;
+          if (!curT.startsWith('- ') && !curT.startsWith('* ') && !curT.startsWith('• ')) break;
+          const cleanB = this.cleanText(curT.replace(/^[-*•]\s+/, ''));
+          if (cleanB.length > 48 || needsUnicodeCanvas(cleanB)) break;
           shortBullets.push(cleanB);
           k++;
         }
@@ -842,26 +1247,31 @@ export class NotesPdfGenerator {
           continue;
         }
 
-        this.doc.setFont(this.baseFont, 'normal');
-        this.doc.setFontSize(scale.body);
-        const cleanBullet = this.cleanText(line.trim().replace(/^[-*]\s+/, ''));
-        const bLines = this.doc.splitTextToSize(cleanBullet, this.contentWidth - 5);
-        const bHeight = bLines.length * scale.lineH;
-
-        this.checkBreak(bHeight + 1.0);
+        const cleanBullet = this.cleanText(line.trim().replace(/^[-*•]\s+/, ''));
+        const m = this.measureSmartText(cleanBullet, {
+          maxWidth: this.contentWidth - 5,
+          fontSize: scale.body,
+          fontStyle: 'normal',
+          lineH: scale.lineH,
+        });
+        this.checkBreak(m.heightMm + 1.0);
         this.doc.setFillColor(37, 99, 235);
         this.doc.circle(this.marginX + 1.5, this.currentY - 0.9, 0.45, 'F');
 
-        this.doc.setTextColor(30, 41, 59);
-        this.doc.text(bLines, this.marginX + 4, this.currentY);
-        this.currentY += bHeight + 1.0;
+        const drawnH = this.drawSmartText(cleanBullet, this.marginX + 4, this.currentY, {
+          maxWidth: this.contentWidth - 5,
+          fontSize: scale.body,
+          fontStyle: 'normal',
+          color: [30, 41, 59],
+          lineH: scale.lineH,
+        });
+        this.currentY += drawnH + 1.0;
         i++;
         continue;
       }
 
       // 8. Standard Paragraph
       if (line.trim().length > 0) {
-        // Strictly skip any residual raw base64 data strings that might have leaked into text
         const tLine = line.trim();
         if (
           (!tLine.startsWith('__IMG_DIAGRAM_TOKEN_') &&
@@ -876,16 +1286,24 @@ export class NotesPdfGenerator {
           continue;
         }
 
-        this.doc.setFont(this.baseFont, 'normal');
-        this.doc.setFontSize(scale.body);
-        this.doc.setTextColor(30, 41, 59);
         const cleanP = this.cleanText(line);
-        const pLines = this.doc.splitTextToSize(cleanP, this.contentWidth);
-        const pHeight = pLines.length * scale.lineH;
-
-        this.checkBreak(pHeight + 1.4);
-        this.doc.text(pLines, this.marginX, this.currentY);
-        this.currentY += pHeight + scale.gap;
+        if (cleanP) {
+          const m = this.measureSmartText(cleanP, {
+            maxWidth: this.contentWidth,
+            fontSize: scale.body,
+            fontStyle: 'normal',
+            lineH: scale.lineH,
+          });
+          this.checkBreak(m.heightMm + 1.4);
+          const drawnH = this.drawSmartText(cleanP, this.marginX, this.currentY, {
+            maxWidth: this.contentWidth,
+            fontSize: scale.body,
+            fontStyle: 'normal',
+            color: [30, 41, 59],
+            lineH: scale.lineH,
+          });
+          this.currentY += drawnH + scale.gap;
+        }
       } else {
         this.currentY += 0.9;
       }
@@ -903,7 +1321,6 @@ export class NotesPdfGenerator {
     for (let p = 1; p <= totalPages; p++) {
       this.doc.setPage(p);
 
-      // 1. Page Border (MS Word Shadow Border or Clean Line)
       if (this.options.borderStyle === 'shadow') {
         const bInset = 7;
         const bX = bInset;
@@ -912,12 +1329,10 @@ export class NotesPdfGenerator {
         const bH = this.pageHeight - bInset * 2;
         const shadowThick = 1.0;
 
-        // Solid drop shadow on Right & Bottom (MS Word style)
-        this.doc.setFillColor(15, 23, 42); // deep dark shadow
+        this.doc.setFillColor(15, 23, 42);
         this.doc.rect(bX + bW, bY + shadowThick, shadowThick, bH, 'F');
         this.doc.rect(bX + shadowThick, bY + bH, bW, shadowThick, 'F');
 
-        // Crisp dark border frame
         this.doc.setDrawColor(15, 23, 42);
         this.doc.setLineWidth(0.4);
         this.doc.rect(bX, bY, bW, bH, 'D');
@@ -928,27 +1343,27 @@ export class NotesPdfGenerator {
         this.doc.roundedRect(bInset, bInset, this.pageWidth - bInset * 2, this.pageHeight - bInset * 2, 1.2, 1.2, 'D');
       }
 
-      // 2. Multi-page College Study header (logo + tagline) when scope is 'all-pages'
       if (this.options.partnerBadgeScope === 'all-pages' && p > 1) {
         try {
           const titleStr = this.cleanText(this.conversation.title || 'Academic Study Notes');
           const truncTitle = titleStr.length > 52 ? `${titleStr.slice(0, 49)}...` : titleStr;
-          this.doc.setFont('helvetica', 'bold');
-          this.doc.setFontSize(7.5);
-          this.doc.setTextColor(71, 85, 105);
-          this.doc.text(truncTitle, this.marginX, 14.5);
+          this.drawSmartText(truncTitle, this.marginX, 14.5, {
+            maxWidth: this.contentWidth - 52,
+            fontSize: 7.5,
+            fontStyle: 'bold',
+            color: [71, 85, 105],
+            lineH: 3.0,
+            font: 'helvetica',
+          });
 
           this.drawCollegeStudyBadge(this.pageWidth - this.marginX - 47, 8.6, true);
 
           this.doc.setDrawColor(226, 232, 240);
           this.doc.setLineWidth(0.2);
           this.doc.line(this.marginX, 20.8, this.pageWidth - this.marginX, 20.8);
-        } catch {
-          // Continue gracefully
-        }
+        } catch {}
       }
 
-      // 3. Subtle Qwik Save watermark on every page (~18% subtle opacity, professional aesthetic)
       try {
         const GState = (this.doc as any).GState;
         if (GState) {
@@ -979,17 +1394,12 @@ export class NotesPdfGenerator {
         if (GState) {
           this.doc.setGState(new GState({ opacity: 1.0 }));
         }
-      } catch {
-        // Continue gracefully
-      }
+      } catch {}
     }
   }
 
   /**
    * Stamp Mandatory Clickable Footer on every single page
-   * Left: App Brand ("AI Chat to PDF" with app logo & PDF badge) + "Developer: Priyal Kumar"
-   * Right: Page X of Y & Site Domain
-   * Coordinates strictly sit above bottom border line (zero cutting or overlap)
    */
   private stampMandatoryFooter() {
     const totalPages = this.doc.getNumberOfPages();
@@ -998,12 +1408,10 @@ export class NotesPdfGenerator {
       this.doc.setPage(p);
       const footY = 274.5;
 
-      // Top footer divider line
       this.doc.setDrawColor(226, 232, 240);
       this.doc.setLineWidth(0.2);
       this.doc.line(this.marginX, footY, this.pageWidth - this.marginX, footY);
 
-      // App Brand Logo Container (Clean square frame matching Navbar)
       const logoX = this.marginX;
       const logoY = 276.5;
       const logoBoxSize = 8.0;
@@ -1022,23 +1430,19 @@ export class NotesPdfGenerator {
           logoBoxSize - 1.2,
           logoBoxSize - 1.2
         );
-      } catch (err) {
-        // Fallback icon placeholder if image fails
-      }
+      } catch {}
 
-      // Clickable link over the logo to website
       if ((this.doc as any).link) {
         (this.doc as any).link(logoX, logoY, logoBoxSize, logoBoxSize, {
           url: APP_CONFIG.appUrl,
         });
       }
 
-      // Brand Title + Red PDF Badge (Line 1)
       const textX = logoX + logoBoxSize + 2.5;
       const titleStr = 'Qwik Save';
       this.doc.setFont('helvetica', 'bold');
       this.doc.setFontSize(8.2);
-      this.doc.setTextColor(15, 23, 42); // slate-900 (#0F172A)
+      this.doc.setTextColor(15, 23, 42);
       this.doc.textWithLink(titleStr, textX, 280.4, {
         url: APP_CONFIG.appUrl,
       });
@@ -1050,27 +1454,25 @@ export class NotesPdfGenerator {
         });
       }
 
-      // Red PDF Badge beside brand title
       const badgeX = textX + titleW + 1.8;
       const badgeY = 277.6;
       const badgeW = 7.0;
       const badgeH = 3.3;
 
-      this.doc.setFillColor(254, 226, 226); // red-100 (#FEE2E2)
-      this.doc.setDrawColor(252, 165, 165); // red-300 (#FCA5A5)
+      this.doc.setFillColor(254, 226, 226);
+      this.doc.setDrawColor(252, 165, 165);
       this.doc.setLineWidth(0.18);
       this.doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 0.5, 0.5, 'FD');
 
       this.doc.setFont('helvetica', 'bold');
       this.doc.setFontSize(5.5);
-      this.doc.setTextColor(220, 38, 38); // red-600 (#DC2626)
+      this.doc.setTextColor(220, 38, 38);
       this.doc.text('PDF', badgeX + 1.3, badgeY + 2.4);
 
-      // Developer Line (Line 2): "Developer: Priyal Kumar"
       const devStr = 'Developer: Priyal Kumar';
       this.doc.setFont('helvetica', 'bold');
       this.doc.setFontSize(7.0);
-      this.doc.setTextColor(2, 132, 199); // sky-600 (#0284C7)
+      this.doc.setTextColor(2, 132, 199);
       this.doc.textWithLink(devStr, textX, 284.4, {
         url: APP_CONFIG.author.linkedinUrl,
       });
@@ -1082,11 +1484,10 @@ export class NotesPdfGenerator {
         });
       }
 
-      // Right: Only Page X of Y (clean bold slate font, no siteHost below it)
       if (this.options.includePageNumbers) {
         this.doc.setFont('helvetica', 'bold');
         this.doc.setFontSize(8.0);
-        this.doc.setTextColor(71, 85, 105); // slate-600
+        this.doc.setTextColor(71, 85, 105);
 
         const pageStr = `Page ${p} of ${totalPages}`;
         const pWidth = this.doc.getTextWidth(pageStr);
@@ -1100,9 +1501,9 @@ export class NotesPdfGenerator {
 
     for (const msg of this.conversation.messages) {
       if (msg.role === 'user') {
-        this.renderUserBox(msg.content, msg.authorName);
+        this.renderUserBox(msg.content);
       } else {
-        this.renderAssistantContent(msg.content, msg.authorName);
+        this.renderAssistantContent(msg.content);
       }
     }
 

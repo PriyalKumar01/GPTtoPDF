@@ -1000,7 +1000,33 @@ fun FreeConvertCompressorsStudioScreen(
                                     }
                                 }
                             }
-                        } else if (selectedOption != "PDF Compressor" && selectedOption != "GIF Compressor") {
+                        } else if (selectedOption == "PDF Compressor") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("PDF Compression Preset:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
+                                val pdfPresets = listOf(
+                                    "Recommended (Balanced Size & Crisp Text ~45%)",
+                                    "Extreme Compression (Smallest Size ~65–80%)",
+                                    "Low Compression (High Resolution ~25%)"
+                                )
+                                pdfPresets.forEachIndexed { idx, label ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { videoPresetIndex = idx }
+                                            .padding(vertical = 3.dp)
+                                    ) {
+                                        RadioButton(
+                                            selected = videoPresetIndex == idx,
+                                            onClick = { videoPresetIndex = idx },
+                                            colors = RadioButtonDefaults.colors(selectedColor = Color(0xFF0D9488))
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(label, fontSize = 11.5.sp, color = Color(0xFF1E293B), fontWeight = if (videoPresetIndex == idx) FontWeight.Bold else FontWeight.Normal)
+                                    }
+                                }
+                            }
+                        } else if (selectedOption != "GIF Compressor") {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Compression Quality:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
@@ -1025,7 +1051,14 @@ fun FreeConvertCompressorsStudioScreen(
                                         "Compress PNG" -> client.compressImage(context, uri, "PNG", qualityLevel, outName)
                                         "Compress JPEG" -> client.compressImage(context, uri, "JPEG", qualityLevel, outName)
                                         "GIF Compressor" -> client.compressGif(context, uri, outName)
-                                        "PDF Compressor" -> client.compressPdf(context, uri, 1, "$outName.pdf")
+                                        "PDF Compressor" -> {
+                                            val pdfLvl = when (videoPresetIndex) {
+                                                1 -> 0 // High / Extreme
+                                                2 -> 2 // Light / Low
+                                                else -> 1 // Balanced / Recommended
+                                            }
+                                            client.compressPdf(context, uri, pdfLvl, "$outName.pdf")
+                                        }
                                         "Video Compressor" -> {
                                             val presetStr = when (videoPresetIndex) {
                                                 0 -> "recommended"

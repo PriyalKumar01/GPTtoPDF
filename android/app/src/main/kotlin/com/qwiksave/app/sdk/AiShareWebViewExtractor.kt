@@ -60,12 +60,28 @@ object AiShareWebViewExtractor {
         if (t.contains("\"key\":", ignoreCase = true) && t.contains("\"value\":", ignoreCase = true)) return true
         if (t.contains("webpackChunk", ignoreCase = true) || t.contains("__NEXT_DATA__", ignoreCase = true)) return true
         if (t.contains("AF_initDataCallback", ignoreCase = true) || t.contains("WLS_state", ignoreCase = true)) return true
+        if (t.equals("The output of this plugin was redacted.", ignoreCase = true)) return true
+        if (t.contains("output of this plugin was redacted", ignoreCase = true)) return true
+        if (t.contains("window.__oai", ignoreCase = true) || t.contains("dangerousOriginBypass", ignoreCase = true)) return true
 
         // Reject strings that are primarily raw JSON punctuation without sentence structure
         val jsonPunctuation = t.count { it == '{' || it == '}' || it == '\\' || it == '"' || it == ':' }
         if (t.length > 80 && (jsonPunctuation.toFloat() / t.length.toFloat()) > 0.12f) return true
 
         return false
+    }
+
+    fun sanitizeExtractedText(raw: String): String {
+        return raw
+            .replace("The output of this plugin was redacted.", "")
+            .replace(Regex("\uE200cite(?:\uE202[^\uE201]+)+\uE201"), "")
+            .replace(Regex("\uE200entity\\[\"(?:[^\"\\\\]|\\\\.)*\"\\s*,\\s*\"([^\"]+)\"[\\s\\S]*?\uE201"), "$1")
+            .replace(Regex("\uE200[\\s\\S]*?\uE201"), "")
+            .replace(Regex("[\uE200-\uE2FF]"), "")
+            .replace(Regex("<script[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<style[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
     }
 
     /**
@@ -150,12 +166,20 @@ object AiShareWebViewExtractor {
                     val role = authorObj?.optString("role") ?: continue
                     if (role != "user" && role != "assistant") continue
 
+                    val recipient = msgObj.optString("recipient", "all")
+                    if (recipient.isNotBlank() && recipient != "all") continue
+
                     val metaObj = msgObj.optJSONObject("metadata")
                     if (metaObj?.optBoolean("is_visually_hidden_from_conversation") == true) continue
 
                     val contentObj = msgObj.optJSONObject("content") ?: continue
                     val contentType = contentObj.optString("content_type")
-                    if (contentType == "thoughts" || contentType == "code" || contentType == "reasoning_recap") continue
+                    val blockedTypes = setOf(
+                        "thoughts", "code", "reasoning_recap", "system_error",
+                        "model_editable_context", "tether_quote", "tether_browsing_display",
+                        "execution_output", "computer_output"
+                    )
+                    if (contentType in blockedTypes) continue
 
                     var text = ""
                     val parts = contentObj.optJSONArray("parts")
@@ -172,7 +196,7 @@ object AiShareWebViewExtractor {
                         text = contentObj.optString("text", "")
                     }
 
-                    val cleaned = text.trim()
+                    val cleaned = sanitizeExtractedText(text)
                     if (cleaned.isNotBlank() && !isGarbageScriptOrTelemetry(cleaned)) {
                         msgList.add(
                             AiChatMessage(

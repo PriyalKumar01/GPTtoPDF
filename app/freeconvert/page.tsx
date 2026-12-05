@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
-import { PDFDocument } from 'pdf-lib';
 import { jsPDF } from 'jspdf';
+import { compressPdfFile } from '@/lib/pdf-compressor';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
@@ -186,20 +186,9 @@ export default function FreeConvertHubPage() {
       setIsProcessingPdf(true);
       setErrorMsg(null);
       try {
-        const bytes = await pdfFile.arrayBuffer();
-        const pdfDoc = await PDFDocument.load(bytes);
-        if (pdfLevel === 'extreme') {
-          pdfDoc.setTitle('');
-          pdfDoc.setAuthor('');
-          pdfDoc.setSubject('');
-          pdfDoc.setKeywords([]);
-          pdfDoc.setCreator('');
-          pdfDoc.setProducer('');
-        }
-        const outBytes = await pdfDoc.save({ useObjectStreams: true });
-        const blob = new Blob([outBytes as unknown as BlobPart], { type: 'application/pdf' });
-        setPdfOutSize(blob.size);
-        const url = URL.createObjectURL(blob);
+        const result = await compressPdfFile(pdfFile, pdfLevel);
+        setPdfOutSize(result.compressedSize);
+        const url = URL.createObjectURL(result.blob);
         setPdfUrl(url);
 
         const a = document.createElement('a');

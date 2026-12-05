@@ -18,6 +18,7 @@ import {
   Minimize2,
   Music,
   Zap,
+  PenTool,
 } from 'lucide-react';
 import { InstagramIcon, FacebookIcon, YouTubeIcon } from '@/components/BrandIcons';
 
@@ -40,6 +41,7 @@ export default function ToolsHubPage() {
     Layers,
     Minimize2,
     Music,
+    PenTool,
   };
 
   // Feature bullets per tool matching Image 3 style
@@ -50,6 +52,7 @@ export default function ToolsHubPage() {
     'image-to-pdf': ['JPG, PNG, WEBP, GIF Support', 'Reorder & Rotate Pages', 'Private Client-Side Processing'],
     'youtube-downloader': ['Shorts, Long Videos & Movies', 'TikTok (No Watermark)', '1080p, 720p & MP3 Stream'],
     'pdf-merge': ['Combine Multiple PDFs', 'Drag & Drop Page Reordering', 'Zero Data Upload to Server'],
+    'sign-document': ['Zoomed Document Preview', 'Extract Sign from Photo / PDF', 'Free Move, Resize & Rotate'],
     'pdf-compress': ['Reduce Size by 50-80%', 'Smart Metadata Stripping', 'Preserves Text & Image Clarity'],
     'pdf-to-image': ['Convert PDF to JPG & PNG', 'High-Res 300 DPI Export', 'Instant ZIP or Single Download'],
     'audio-extractor': ['Extract MP3 from Any Video', 'Studio 320kbps Quality', 'Supports MP4, MOV, WebM, MKV'],

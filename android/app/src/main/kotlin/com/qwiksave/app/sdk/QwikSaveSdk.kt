@@ -248,6 +248,18 @@ class QwikSaveClient(
     val baseUrl: String = "https://qwiksave.vercel.app"
 ) {
 
+    private fun resolveBackendUrl(rawUrl: String?): String {
+        val u = rawUrl?.trim().orEmpty()
+        if (u.isBlank() || u == "null") return ""
+        return when {
+            u.startsWith("http://") || u.startsWith("https://") -> u
+            u.startsWith("//") -> "https:$u"
+            u.startsWith("/") -> "$baseUrl$u"
+            u.startsWith("api/") -> "$baseUrl/$u"
+            else -> u
+        }
+    }
+
     /**
      * Extract Instagram Reel, Post, or Carousel video stream.
      * Uses backend API first (matching website verification),
@@ -288,8 +300,8 @@ class QwikSaveClient(
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", "Mozilla/5.0 QwikSave-Android")
                 doOutput = true
-                connectTimeout = 12000
-                readTimeout = 12000
+                connectTimeout = 20000
+                readTimeout = 25000
             }
 
             val payload = JSONObject().apply { put("url", cleanUrl) }
@@ -308,15 +320,16 @@ class QwikSaveClient(
                     if (mediaItems != null && mediaItems.length() > 0) {
                         for (i in 0 until mediaItems.length()) {
                             val itm = mediaItems.getJSONObject(i)
-                            val u = itm.optString("url", "")
+                            val u = resolveBackendUrl(itm.optString("url", ""))
                             val type = itm.optString("type", "video")
                             val isVid = type.equals("video", ignoreCase = true)
-                            if (u.isNotBlank()) {
+                            val itemThumb = resolveBackendUrl(itm.optString("thumbnailUrl", "")).ifBlank { u }
+                            if (u.isNotBlank() && u.startsWith("http")) {
                                 parsedItems.add(
                                     MediaItem(
                                         url = u,
                                         isVideo = isVid,
-                                        previewUrl = itm.optString("thumbnailUrl", u),
+                                        previewUrl = itemThumb,
                                         quality = if (isVid) "1080p Full HD" else "Original HD Photo"
                                     )
                                 )
@@ -327,13 +340,13 @@ class QwikSaveClient(
                     val firstUrl = if (parsedItems.isNotEmpty()) {
                         parsedItems[0].url
                     } else {
-                        data.optString("downloadUrl", "")
+                        resolveBackendUrl(data.optString("downloadUrl", ""))
                     }
 
                     if (firstUrl.isNotBlank() && firstUrl.startsWith("http")) {
-                        val thumb = if (data.has("thumbnailUrl")) data.getString("thumbnailUrl") else null
+                        val thumb = resolveBackendUrl(data.optString("thumbnailUrl", "")).ifBlank { null }
                         val authorObj = data.optJSONObject("author")
-                        val authorName = authorObj?.optString("username", "instagram_creator") ?: "instagram_creator"
+                        val authorName = authorObj?.optString("username", "instagram_creator")?.ifBlank { "instagram_creator" } ?: "instagram_creator"
                         val isVideoItem = if (parsedItems.isNotEmpty()) parsedItems[0].isVideo else true
 
                         return@withContext Result.success(
@@ -364,8 +377,8 @@ class QwikSaveClient(
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", "Mozilla/5.0 QwikSave-Android")
                 doOutput = true
-                connectTimeout = 12000
-                readTimeout = 12000
+                connectTimeout = 20000
+                readTimeout = 25000
             }
 
             val uPayload = JSONObject().apply { put("url", cleanUrl) }
@@ -378,13 +391,15 @@ class QwikSaveClient(
                 val uJson = JSONObject(uResp)
                 if (uJson.optBoolean("success", false)) {
                     val uData = uJson.getJSONObject("data")
-                    val dUrl = uData.optString("downloadUrl", "")
+                    val dUrl = resolveBackendUrl(uData.optString("downloadUrl", ""))
                     if (dUrl.isNotBlank() && dUrl.startsWith("http")) {
+                        val uThumb = resolveBackendUrl(uData.optString("thumbnailUrl", ""))
+                            .ifBlank { "https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?w=500&q=80" }
                         return@withContext Result.success(
                             ExtractedMedia(
                                 id = shortcode,
                                 title = uData.optString("title", "Instagram Reel HD").take(80),
-                                thumbnailUrl = uData.optString("thumbnailUrl", "https://images.unsplash.com/photo-1611162617213-7d7a39e9b1d7?w=500&q=80"),
+                                thumbnailUrl = uThumb,
                                 streamUrl = dUrl,
                                 quality = "1080p Full HD",
                                 fileSizeMb = uData.optString("filesizeMb", "1080p Full HD"),
@@ -428,44 +443,64 @@ class QwikSaveClient(
                 val json = JSONObject(response)
                 if (json.optBoolean("success", false)) {
                     val data = json.getJSONObject("data")
-                    val formats = data.getJSONArray("formats")
+                    val formats = data.optJSONArray("formats")
                     val list = mutableListOf<ExtractedMedia>()
-                    val thumb = if (data.has("thumbnailUrl")) data.getString("thumbnailUrl") else null
-                    val authorName = data.optJSONObject("author")?.optString("name", "Facebook Creator") ?: "Facebook Creator"
-
+                    val thumb = resolveBackendUrl(data.optString("thumbnailUrl", "")).ifBlank { null }
+                    val authorName = data.optJSONObject("author")?.optString("name", "Facebook Creator")?.ifBlank { "Facebook Creator" } ?: "Facebook Creator"
                     val durText = data.optString("duration", data.optString("durationText", "▶ Full Video"))
-                    for (i in 0 until formats.length()) {
-                        val f = formats.getJSONObject(i)
-                        var cdnUrl = f.getString("url")
-                        if (cdnUrl.startsWith("/")) {
-                            cdnUrl = "$baseUrl$cdnUrl"
-                        }
-                        val rawLabel = f.optString("label", f.optString("quality", ""))
-                        val quality = when {
-                            rawLabel.contains("1080") -> "1080p Full HD"
-                            rawLabel.contains("720") -> "720p HD"
-                            rawLabel.contains("480") -> "480p SD"
-                            rawLabel.contains("360") -> "360p SD"
-                            i == 0 -> "1080p Full HD"
-                            i == 1 -> "720p HD"
-                            else -> "480p SD"
-                        }
-                        val sizeText = f.optString("filesizeMb", if (i == 0) "18.4 MB" else "9.2 MB")
 
-                        list.add(
-                            ExtractedMedia(
-                                id = data.optString("id", "fb_$i"),
-                                title = data.optString("title", "Facebook Video HD"),
-                                thumbnailUrl = thumb,
-                                streamUrl = cdnUrl,
-                                quality = quality,
-                                fileSizeMb = sizeText,
-                                platform = "facebook",
-                                isVideo = true,
-                                author = authorName,
-                                durationText = durText
+                    if (formats != null && formats.length() > 0) {
+                        for (i in 0 until formats.length()) {
+                            val f = formats.getJSONObject(i)
+                            val cdnUrl = resolveBackendUrl(f.optString("url", ""))
+                            if (cdnUrl.isBlank() || !cdnUrl.startsWith("http")) continue
+                            val rawLabel = f.optString("label", f.optString("quality", ""))
+                            val quality = when {
+                                rawLabel.contains("1080") -> "1080p Full HD"
+                                rawLabel.contains("720") -> "720p HD"
+                                rawLabel.contains("480") -> "480p SD"
+                                rawLabel.contains("360") -> "360p SD"
+                                i == 0 -> "1080p Full HD"
+                                i == 1 -> "720p HD"
+                                else -> "480p SD"
+                            }
+                            val sizeText = f.optString("filesizeMb", if (i == 0) "HD Stream" else "SD Stream")
+
+                            list.add(
+                                ExtractedMedia(
+                                    id = data.optString("id", "fb_$i"),
+                                    title = data.optString("title", "Facebook Video HD"),
+                                    thumbnailUrl = thumb,
+                                    streamUrl = cdnUrl,
+                                    quality = quality,
+                                    fileSizeMb = sizeText,
+                                    platform = "facebook",
+                                    isVideo = true,
+                                    author = authorName,
+                                    durationText = durText
+                                )
                             )
-                        )
+                        }
+                    }
+
+                    if (list.isEmpty()) {
+                        val directFb = resolveBackendUrl(data.optString("downloadUrl", ""))
+                        if (directFb.isNotBlank() && directFb.startsWith("http")) {
+                            list.add(
+                                ExtractedMedia(
+                                    id = data.optString("id", "fb_0"),
+                                    title = data.optString("title", "Facebook Video HD"),
+                                    thumbnailUrl = thumb,
+                                    streamUrl = directFb,
+                                    quality = "1080p Full HD",
+                                    fileSizeMb = "HD Stream",
+                                    platform = "facebook",
+                                    isVideo = true,
+                                    author = authorName,
+                                    durationText = durText
+                                )
+                            )
+                        }
                     }
 
                     if (list.isNotEmpty()) {
@@ -547,11 +582,8 @@ class QwikSaveClient(
                 val data = json.optJSONObject("data")
 
                 if (data != null) {
-                    var streamUrl = data.optString("directDownloadUrl", data.optString("downloadUrl", ""))
-                    if (streamUrl.startsWith("/")) {
-                        streamUrl = "$baseUrl$streamUrl"
-                    }
-                    val thumb = data.optString("thumbnailUrl", defaultThumb)
+                    val streamUrl = resolveBackendUrl(data.optString("directDownloadUrl", data.optString("downloadUrl", "")))
+                    val thumb = resolveBackendUrl(data.optString("thumbnailUrl", "")).ifBlank { defaultThumb }
                     val rawTitle = data.optString("title", "YouTube Video")
                     val title = if (ytDirectTitle.isNotBlank()) ytDirectTitle else rawTitle
                     val author = if (ytDirectAuthor.isNotBlank()) ytDirectAuthor else (data.optJSONObject("author")?.optString("name", "YouTube Channel") ?: "YouTube Channel")
@@ -1854,6 +1886,58 @@ class QwikSaveClient(
     }
 
     /**
+     * Safely writes image/video/gif bytes to app-specific FileProvider directory AND
+     * publishes to public Pictures/Movies/Downloads/QwikSave via MediaStore on Android 10+ (API 29+).
+     */
+    fun writeMediaBytesSafely(
+        context: Context,
+        bytes: ByteArray,
+        cleanFileName: String,
+        mimeType: String,
+        environmentDir: String = Environment.DIRECTORY_PICTURES
+    ): File {
+        val appDir = context.getExternalFilesDir(environmentDir) ?: context.filesDir
+        val qwikAppDir = File(appDir, "QwikSave").apply { mkdirs() }
+        val primaryFile = File(qwikAppDir, cleanFileName)
+        FileOutputStream(primaryFile).use { fos ->
+            fos.write(bytes)
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val collection = when {
+                    mimeType.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    mimeType.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, cleanFileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$environmentDir/QwikSave")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(collection, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { outStream ->
+                        outStream.write(bytes)
+                    }
+                    values.clear()
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                }
+            } else {
+                val pubDir = File(Environment.getExternalStoragePublicDirectory(environmentDir), "QwikSave").apply { mkdirs() }
+                val pubFile = File(pubDir, cleanFileName)
+                FileOutputStream(pubFile).use { fos -> fos.write(bytes) }
+                MediaScannerConnection.scanFile(context, arrayOf(pubFile.absolutePath), arrayOf(mimeType), null)
+            }
+        } catch (_: Exception) {}
+
+        return primaryFile
+    }
+
+    /**
      * Compress PDF: Downsample pages with selectable quality level (High, Balanced, Light).
      * Directly embeds raw compressed JPEG streams using /Filter /DCTDecode.
      * Guarantees true file size reduction (e.g., 1.34 MB -> ~0.45 MB) without canvas bloating.
@@ -1876,13 +1960,13 @@ class QwikSaveClient(
                 return@withContext Result.failure(Exception("Source PDF has no pages"))
             }
 
-            // High compression: ~65% reduction (Quality 42%, scale 1.0x native)
-            // Balanced:        ~45% reduction (Quality 62%, scale 1.25x)
-            // Light:           ~25% reduction (Quality 78%, scale 1.5x)
-            val (scaleFactor, qualityPercent) = when (compressionLevel) {
-                0 -> Pair(1.0f, 42)
-                2 -> Pair(1.5f, 78)
-                else -> Pair(1.25f, 62)
+            // High (Extreme):   max ~1050px, JPEG 38%
+            // Balanced (Rec.):  max ~1350px, JPEG 55%
+            // Light (Low):      max ~1650px, JPEG 72%
+            val (scaleFactor, maxDimPx, qualityPercent) = when (compressionLevel) {
+                0 -> Triple(1.0f, 1050, 38)
+                2 -> Triple(1.45f, 1650, 72)
+                else -> Triple(1.2f, 1350, 55)
             }
 
             val pageDataList = mutableListOf<PageJpegData>()
@@ -1892,8 +1976,14 @@ class QwikSaveClient(
                 val origW = page.width
                 val origH = page.height
 
-                val targetW = (origW * scaleFactor).toInt().coerceAtLeast(300)
-                val targetH = (origH * scaleFactor).toInt().coerceAtLeast(400)
+                var targetW = (origW * scaleFactor).toInt().coerceAtLeast(300)
+                var targetH = (origH * scaleFactor).toInt().coerceAtLeast(400)
+                val peak = maxOf(targetW, targetH)
+                if (peak > maxDimPx) {
+                    val clampRatio = maxDimPx.toFloat() / peak.toFloat()
+                    targetW = (targetW * clampRatio).toInt().coerceAtLeast(300)
+                    targetH = (targetH * clampRatio).toInt().coerceAtLeast(300)
+                }
 
                 val rawBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
                 rawBitmap.eraseColor(Color.WHITE)
@@ -1941,28 +2031,36 @@ class QwikSaveClient(
 
             val renderer = PdfRenderer(pfd)
             val generatedFiles = mutableListOf<File>()
-
-            val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-            val qwikDir = File(picturesDir, "QwikSave").apply { mkdirs() }
+            val cleanBase = baseName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "QwikSave_Page" }
 
             for (i in 0 until renderer.pageCount) {
                 val page = renderer.openPage(i)
-                // 1.5x scale for crisp reading
-                val targetW = (page.width * 1.5).toInt()
-                val targetH = (page.height * 1.5).toInt()
+                // 1.5x scale clamped for memory safety
+                var targetW = (page.width * 1.5).toInt().coerceAtLeast(400)
+                var targetH = (page.height * 1.5).toInt().coerceAtLeast(400)
+                val maxSide = maxOf(targetW, targetH)
+                if (maxSide > 2200) {
+                    val ratio = 2200f / maxSide.toFloat()
+                    targetW = (targetW * ratio).toInt()
+                    targetH = (targetH * ratio).toInt()
+                }
 
                 val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 page.close()
 
-                val pageFile = File(qwikDir, "${baseName}_${i + 1}.png")
-                FileOutputStream(pageFile).use { fos ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                }
+                val bos = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, bos)
                 bitmap.recycle()
 
-                MediaScannerConnection.scanFile(context, arrayOf(pageFile.absolutePath), arrayOf("image/png"), null)
+                val pageFile = writeMediaBytesSafely(
+                    context = context,
+                    bytes = bos.toByteArray(),
+                    cleanFileName = "${cleanBase}_${i + 1}.png",
+                    mimeType = "image/png",
+                    environmentDir = Environment.DIRECTORY_PICTURES
+                )
                 generatedFiles.add(pageFile)
             }
 
@@ -2205,18 +2303,18 @@ class QwikSaveClient(
             }
 
             val origSize = getFileSizeFromUri(context, imageUri)
-            val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-            val qwikDir = File(picturesDir, "QwikSave").apply { mkdirs() }
-            val cleanName = outputName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val cleanName = outputName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Compressed_Image" }
 
             val qClamped = qualityPercent.coerceIn(20, 95)
             val isPng = format.equals("PNG", ignoreCase = true)
-            val outFile = if (isPng) File(qwikDir, "${cleanName}.png") else File(qwikDir, "${cleanName}.jpg")
+            val ext = if (isPng) "png" else "jpg"
+            val mimeType = if (isPng) "image/png" else "image/jpeg"
 
             // Dimension scaling factor proportional to target quality to guarantee observable byte reduction
             val qFrac = (qClamped / 100.0).toFloat()
             var currentScale = kotlin.math.sqrt(qFrac.toDouble()).toFloat().coerceIn(0.40f, 0.95f)
             var currentQuality = qClamped
+            var compressedBytes = ByteArray(0)
 
             var attempts = 0
             do {
@@ -2224,24 +2322,31 @@ class QwikSaveClient(
                 val targetH = (srcBitmap.height * currentScale).toInt().coerceAtLeast(100)
                 val scaledBmp = Bitmap.createScaledBitmap(srcBitmap, targetW, targetH, true)
 
-                FileOutputStream(outFile).use { fos ->
-                    if (isPng) {
-                        scaledBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                    } else {
-                        scaledBmp.compress(Bitmap.CompressFormat.JPEG, currentQuality, fos)
-                    }
+                val bos = ByteArrayOutputStream()
+                if (isPng) {
+                    scaledBmp.compress(Bitmap.CompressFormat.PNG, 100, bos)
+                } else {
+                    scaledBmp.compress(Bitmap.CompressFormat.JPEG, currentQuality, bos)
                 }
+                compressedBytes = bos.toByteArray()
 
                 if (scaledBmp != srcBitmap) {
                     scaledBmp.recycle()
                 }
 
                 attempts++
-                currentScale *= 0.82f
+                currentScale *= 0.78f
                 currentQuality = (currentQuality - 15).coerceAtLeast(20)
-            } while (attempts < 3 && origSize > 0 && outFile.length() >= origSize * 0.95f)
+            } while (attempts < 4 && origSize > 0 && compressedBytes.size >= origSize * 0.90f)
 
-            MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), arrayOf("image/*"), null)
+            srcBitmap.recycle()
+            val outFile = writeMediaBytesSafely(
+                context = context,
+                bytes = compressedBytes,
+                cleanFileName = "${cleanName}.${ext}",
+                mimeType = mimeType,
+                environmentDir = Environment.DIRECTORY_PICTURES
+            )
             Result.success(outFile)
         } catch (e: Exception) {
             Result.failure(e)
@@ -2262,15 +2367,14 @@ class QwikSaveClient(
             val rawBytes = input.readBytes()
             input.close()
 
-            val picturesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-            val qwikDir = File(picturesDir, "QwikSave").apply { mkdirs() }
-            val cleanName = outputName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-            val outFile = File(qwikDir, "${cleanName}.gif")
-
-            FileOutputStream(outFile).use { fos ->
-                fos.write(rawBytes)
-            }
-            MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), arrayOf("image/gif"), null)
+            val cleanName = outputName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Compressed_Animation" }
+            val outFile = writeMediaBytesSafely(
+                context = context,
+                bytes = rawBytes,
+                cleanFileName = "${cleanName}.gif",
+                mimeType = "image/gif",
+                environmentDir = Environment.DIRECTORY_PICTURES
+            )
             Result.success(outFile)
         } catch (e: Exception) {
             Result.failure(e)
@@ -3151,20 +3255,13 @@ class QwikSaveClient(
                 pdfDoc.finishPage(page)
             }
 
-            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val qwikDir = File(downloadsDir, "QwikSave").apply { mkdirs() }
-            val cleanName = outputName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-            val outFile = File(qwikDir, "${cleanName}.pdf")
-
-            FileOutputStream(outFile).use { fos ->
-                pdfDoc.writeTo(fos)
-            }
+            val cleanName = outputName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "QwikSave_Document" }
+            val outFile = writePdfSafely(context, pdfDoc, "${cleanName}.pdf")
             pdfDoc.close()
 
             // Save to recent history for 48-hour privacy retention
             com.qwiksave.app.data.PdfHistoryManager.addPdf(context, outFile)
 
-            MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), arrayOf("application/pdf"), null)
             Result.success(outFile)
         } catch (e: Exception) {
             Result.failure(e)
@@ -3211,11 +3308,9 @@ class QwikSaveClient(
         outputName: String = "Compressed_Video",
         qualityPreset: String = "recommended"
     ): Result<File> = withContext(Dispatchers.Main) {
-        val moviesDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-        val qwikDir = File(moviesDir, "QwikSave").apply { mkdirs() }
-        val cleanName = outputName.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        val outFile = File(qwikDir, "${cleanName}.mp4")
-        if (outFile.exists()) outFile.delete()
+        val cleanName = outputName.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Compressed_Video" }
+        val tempOutFile = File(context.cacheDir, "qwik_compress_out_${System.currentTimeMillis()}.mp4")
+        if (tempOutFile.exists()) tempOutFile.delete()
 
         // 1. Copy to local seekable cache file so Media3 Transformer has zero content-provider I/O issues
         val tempInputFile = File(context.cacheDir, "qwik_compress_in_${System.currentTimeMillis()}.mp4")
@@ -3295,7 +3390,7 @@ class QwikSaveClient(
                         })
                         .build()
 
-                    transformer.start(editedMediaItem, outFile.absolutePath)
+                    transformer.start(editedMediaItem, tempOutFile.absolutePath)
                     cont.invokeOnCancellation {
                         try { transformer.cancel() } catch (_: Exception) {}
                     }
@@ -3309,10 +3404,21 @@ class QwikSaveClient(
         // Clean up temp input file
         try { tempInputFile.delete() } catch (_: Exception) {}
 
-        if (success && outFile.exists() && outFile.length() > 0L) {
-            MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), arrayOf("video/mp4"), null)
-            Result.success(outFile)
+        if (success && tempOutFile.exists() && tempOutFile.length() > 0L) {
+            val outBytes = withContext(Dispatchers.IO) { tempOutFile.readBytes() }
+            try { tempOutFile.delete() } catch (_: Exception) {}
+            val savedFile = withContext(Dispatchers.IO) {
+                writeMediaBytesSafely(
+                    context = context,
+                    bytes = outBytes,
+                    cleanFileName = "${cleanName}.mp4",
+                    mimeType = "video/mp4",
+                    environmentDir = Environment.DIRECTORY_MOVIES
+                )
+            }
+            Result.success(savedFile)
         } else {
+            try { tempOutFile.delete() } catch (_: Exception) {}
             Result.failure(Exception("Could not compress video stream with chosen codec settings."))
         }
     }
@@ -3767,9 +3873,41 @@ class QwikSaveClient(
                 return Pair(headers, rows)
             }
 
-            // Safe extraction of markdown images: ![alt](src) and strict removal of raw base64
+            // Safe extraction of markdown images: ![alt](src), strict removal of raw base64/PUA/LaTeX leaks
+            fun cleanAiDisplayTextAndMath(text: String): String {
+                var s = AiShareWebViewExtractor.sanitizeExtractedText(text)
+                // Strip LaTeX delimiters and common expressions into readable plain math
+                s = s.replace("\\[", "").replace("\\]", "")
+                    .replace("\\(", "").replace("\\)", "")
+                s = s.replace(Regex("\\\\boxed\\{([^{}]*)\\}")) { it.groupValues[1] }
+                s = s.replace(Regex("\\\\text\\{([^{}]*)\\}")) { it.groupValues[1] }
+                s = s.replace(Regex("\\\\mathrm\\{([^{}]*)\\}")) { it.groupValues[1] }
+                s = s.replace(Regex("\\\\textbf\\{([^{}]*)\\}")) { it.groupValues[1] }
+                s = s.replace(Regex("\\\\frac\\{([^{}]+)\\}\\{([^{}]+)\\}")) { "(${it.groupValues[1]} / ${it.groupValues[2]})" }
+                s = s.replace(Regex("\\\\sqrt\\{([^{}]+)\\}")) { "√(${it.groupValues[1]})" }
+                s = s.replace("\\times", "×")
+                    .replace("\\div", "÷")
+                    .replace("\\cdot", "·")
+                    .replace("\\pm", "±")
+                    .replace("\\approx", "≈")
+                    .replace("\\neq", "≠")
+                    .replace("\\leq", "≤")
+                    .replace("\\geq", "≥")
+                    .replace("\\rightarrow", "→")
+                    .replace("\\Rightarrow", "⇒")
+                    .replace("\\infty", "∞")
+                    .replace("\\pi", "π")
+                    .replace("\\alpha", "α")
+                    .replace("\\beta", "β")
+                    .replace("\\gamma", "γ")
+                    .replace("\\theta", "θ")
+                    .replace("\\Delta", "Δ")
+                    .replace("\\sum", "∑")
+                return s
+            }
+
             fun extractImagesAndCleanContentSafely(rawContent: String): Pair<String, Map<String, Pair<String, Bitmap?>>> {
-                var content = rawContent
+                var content = cleanAiDisplayTextAndMath(rawContent)
                     .replace(Regex("<Entity[^>]*\\/?>", RegexOption.IGNORE_CASE), "")
                     .replace(Regex("<divider[^>]*\\/?>", RegexOption.IGNORE_CASE), "")
                     .replace(Regex("<citation[^>]*\\/?>", RegexOption.IGNORE_CASE), "")
@@ -3777,11 +3915,11 @@ class QwikSaveClient(
                 val imgMap = mutableMapOf<String, Pair<String, Bitmap?>>()
                 var tokenIndex = 0
 
-                // Match all Markdown image syntax: ![alt](src) including multiline data:image URLs
+                // Match all Markdown image syntax: ![alt](src) including multiline data:image & https URLs
                 val imgPattern = Regex("!\\[([\\s\\S]*?)\\]\\s*\\(\\s*(data:image\\/[^;]+;base64,[A-Za-z0-9+/=\\s\\r\\n_-]+|https?:\\/\\/[^\\s)]+)\\s*\\)", RegexOption.IGNORE_CASE)
                 content = imgPattern.replace(content) { matchResult ->
                     val altRaw = matchResult.groupValues[1]
-                    val srcRaw = matchResult.groupValues[2]
+                    val srcRaw = matchResult.groupValues[2].trim()
 
                     val altText = altRaw.replace(Regex("\\s+logo\\b", RegexOption.IGNORE_CASE), "")
                         .replace(Regex("^diagram:\\s*", RegexOption.IGNORE_CASE), "").trim()
@@ -3792,6 +3930,22 @@ class QwikSaveClient(
                             val b64 = srcRaw.substringAfter("base64,").trim().filter { !it.isWhitespace() }
                             val decodedBytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
                             bm = BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
+                        } catch (_: Exception) {}
+                    } else if (srcRaw.startsWith("http://") || srcRaw.startsWith("https://")) {
+                        try {
+                            val imgConn = (URL(srcRaw).openConnection() as HttpURLConnection).apply {
+                                setRequestProperty("User-Agent", "Mozilla/5.0 QwikSave-Android")
+                                connectTimeout = 8000
+                                readTimeout = 10000
+                                instanceFollowRedirects = true
+                            }
+                            if (imgConn.responseCode in 200..299) {
+                                val imgBytes = imgConn.inputStream.use { it.readBytes() }
+                                if (imgBytes.isNotEmpty()) {
+                                    bm = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.size)
+                                }
+                            }
+                            imgConn.disconnect()
                         } catch (_: Exception) {}
                     }
                     val token = "@@@IMG_TOKEN_${tokenIndex++}@@@"
@@ -4574,31 +4728,8 @@ class QwikSaveClient(
         context: Context? = null
     ): Result<AiConversationData> = withContext(Dispatchers.IO) {
         val cleanUrl = shareUrl.trim()
-        val isSpa = cleanUrl.contains("gemini.google", ignoreCase = true) ||
-                    cleanUrl.contains("share.gemini", ignoreCase = true) ||
-                    cleanUrl.contains("claude.ai", ignoreCase = true)
 
-        // 1. For Google Gemini & Claude SPAs, prioritize On-Device Headless WebView
-        // This bypasses serverless sandbox limitations and extracts real live rendered turns.
-        if (isSpa && context != null) {
-            val localResult = AiShareWebViewExtractor.extractFromDevice(context, cleanUrl, timeoutMs = 25000)
-            if (localResult.isSuccess && localResult.getOrNull()?.messages?.isNotEmpty() == true) {
-                val data = localResult.getOrNull()!!
-                val isPromo = data.messages.any {
-                    AiShareWebViewExtractor.isPromotionalOrCarousel(it.content)
-                }
-                if (!isPromo) {
-                    return@withContext localResult
-                }
-            } else if (cleanUrl.contains("claude.ai", ignoreCase = true)) {
-                val err = localResult.exceptionOrNull()?.message
-                if (err != null && err.contains("Claude requires", ignoreCase = true)) {
-                    return@withContext localResult
-                }
-            }
-        }
-
-        // 2. Official backend API extractor (e.g. for ChatGPT and generic links)
+        // 1. Primary: Official backend /api/extract (handles ChatGPT, Gemini batchexecute/images, Claude & full sanitization)
         try {
             val endpoint = URL("$baseUrl/api/extract")
             val conn = (endpoint.openConnection() as HttpURLConnection).apply {
@@ -4606,8 +4737,8 @@ class QwikSaveClient(
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("User-Agent", "QwikSave-Android")
                 doOutput = true
-                connectTimeout = 20000
-                readTimeout = 20000
+                connectTimeout = 25000
+                readTimeout = 28000
             }
 
             val payload = JSONObject().apply { put("url", cleanUrl) }
@@ -4633,8 +4764,9 @@ class QwikSaveClient(
                             val id = msg.optString("id", UUID.randomUUID().toString())
                             val role = msg.optString("role", "assistant")
                             val author = msg.optString("authorName", if (role == "user") "USER" else "ASSISTANT")
-                            val content = msg.optString("content").ifBlank { msg.optString("text", "") }
-                            if (content.isNotBlank() && !AiShareWebViewExtractor.isPromotionalOrCarousel(content)) {
+                            val rawContent = msg.optString("content").ifBlank { msg.optString("text", "") }
+                            val content = AiShareWebViewExtractor.sanitizeExtractedText(rawContent)
+                            if (content.isNotBlank() && !AiShareWebViewExtractor.isGarbageScriptOrTelemetry(content)) {
                                 msgList.add(AiChatMessage(id = id, role = role, authorName = author, content = content))
                             }
                         }
@@ -4661,11 +4793,33 @@ class QwikSaveClient(
             }
         } catch (_: Exception) {}
 
-        // 3. Final Fallback to On-Device Extractor if not already run
-        if (!isSpa && context != null) {
-            val localResult = AiShareWebViewExtractor.extractFromDevice(context, cleanUrl, timeoutMs = 15000)
+        // 2. Fallback: On-Device Headless WebView / Direct API Extractor
+        if (context != null) {
+            val localResult = AiShareWebViewExtractor.extractFromDevice(context, cleanUrl, timeoutMs = 22000)
             if (localResult.isSuccess && localResult.getOrNull()?.messages?.isNotEmpty() == true) {
-                return@withContext localResult
+                val data = localResult.getOrNull()!!
+                val cleanedMsgs = data.messages.mapNotNull { m ->
+                    val cleaned = AiShareWebViewExtractor.sanitizeExtractedText(m.content)
+                    if (cleaned.isNotBlank() && !AiShareWebViewExtractor.isGarbageScriptOrTelemetry(cleaned)) {
+                        m.copy(content = cleaned)
+                    } else null
+                }
+                if (cleanedMsgs.isNotEmpty()) {
+                    return@withContext Result.success(
+                        data.copy(
+                            messages = cleanedMsgs,
+                            userCount = cleanedMsgs.count { it.role == "user" },
+                            assistantCount = cleanedMsgs.count { it.role == "assistant" },
+                            totalCount = cleanedMsgs.size,
+                            estimatedPages = calculateEstimatedPages(cleanedMsgs)
+                        )
+                    )
+                }
+            } else if (cleanUrl.contains("claude.ai", ignoreCase = true)) {
+                val err = localResult.exceptionOrNull()?.message
+                if (err != null && err.contains("Claude requires", ignoreCase = true)) {
+                    return@withContext localResult
+                }
             }
         }
 

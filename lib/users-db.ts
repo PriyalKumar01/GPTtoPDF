@@ -6,7 +6,7 @@ export interface UserRecord {
   name: string;
   age?: number;
   email: string;
-  provider: 'google' | 'github' | 'facebook' | string;
+  provider: 'google' | 'github' | 'facebook' | 'twitter' | 'email' | 'college-id' | string;
   verified: boolean;
   avatarUrl?: string;
   isBanned?: boolean;
@@ -20,17 +20,44 @@ export interface UserRecord {
 const DB_DIR = path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DB_DIR, 'users.json');
 
-// Master owner email
+// Master owner emails
 export const OWNER_EMAIL = 'priyalkumar06@gmail.com';
+export const OWNER_EMAILS = ['priyalkumar06@gmail.com', 'priyalkumar01@gmail.com'];
 
-function getSupabaseConfig() {
-  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://trfpjmtmsmzljcssvxnn.supabase.co';
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+export function isOwnerEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return OWNER_EMAILS.includes(email.toLowerCase().trim());
+}
+
+export function getSupabaseConfig() {
+  const url =
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    'https://trfpjmtmsmzljcssvxnn.supabase.co';
+  const anonKey =
     process.env.SUPABASE_ANON_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     'sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv';
-  return { url, key };
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  const key = serviceRoleKey || anonKey;
+  return { url, key, anonKey, serviceRoleKey };
+}
+
+/**
+ * Matches Java String.hashCode() so Android and Website generate identical deterministic passwords
+ * for Supabase GoTrue Auth user entries.
+ */
+function javaStringHashCode(str: string): number {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = (Math.imul(31, hash) + str.charCodeAt(i)) | 0;
+  }
+  return hash;
+}
+
+function deterministicAuthPassword(email: string): string {
+  const normalized = email.trim().toLowerCase();
+  return `QwikSave_${javaStringHashCode(normalized)}_Secure!`;
 }
 
 function ensureDbFile() {
@@ -39,7 +66,6 @@ function ensureDbFile() {
       fs.mkdirSync(DB_DIR, { recursive: true });
     }
     if (!fs.existsSync(DB_FILE)) {
-      // Seed with initial master record if empty
       const initialUsers: UserRecord[] = [
         {
           id: 'usr_owner_priyal',
@@ -66,7 +92,6 @@ export function readAllUsers(): UserRecord[] {
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf-8');
     const users: UserRecord[] = JSON.parse(raw);
-    // Ensure owner record exists
     if (!users.some((u) => u.email.toLowerCase() === OWNER_EMAIL.toLowerCase())) {
       users.unshift({
         id: 'usr_owner_priyal',
@@ -99,7 +124,7 @@ export async function fetchUsersFromSupabase(): Promise<UserRecord[]> {
   if (!url || !key) return [];
 
   try {
-    const res = await fetch(`${url}/rest/v1/users?select=*&order=created_at.desc`, {
+    const res = await fetch(`${url}/rest/v1/users?select=*&order=last_login_at.desc`, {
       headers: {
         apikey: key,
         Authorization: `Bearer ${key}`,
@@ -125,20 +150,25 @@ export async function fetchUsersFromSupabase(): Promise<UserRecord[]> {
       createdAt: row.created_at,
       lastLoginAt: row.last_login_at,
     }));
-  } catch (err) {
+  } catch {
     return [];
   }
 }
 
 /**
- * Direct real-time fetch for a single user by email from Supabase
+ * Direct real-time lookup for a single user by email from Supabase.
+ * Returns { found: false, ok: true } when Supabase explicitly confirms user doesn't exist,
+ * or { found: false, ok: false } if Supabase request failed transiently.
  */
-export async function getSupabaseUserByEmail(email: string): Promise<UserRecord | null> {
+export async function lookupSupabaseUserByEmail(email: string): Promise<{
+  ok: boolean;
+  user: UserRecord | null;
+}> {
   const { url, key } = getSupabaseConfig();
-  if (!url || !key) return null;
+  if (!url || !key) return { ok: false, user: null };
 
   const normalizedEmail = email.toLowerCase().trim();
-  if (!normalizedEmail) return null;
+  if (!normalizedEmail) return { ok: true, user: null };
 
   try {
     const res = await fetch(
@@ -152,40 +182,324 @@ export async function getSupabaseUserByEmail(email: string): Promise<UserRecord 
       }
     );
 
-    if (!res.ok) return null;
+    if (!res.ok) return { ok: false, user: null };
     const data = await res.json();
-    if (!Array.isArray(data) || data.length === 0) return null;
+    if (!Array.isArray(data)) return { ok: false, user: null };
+    if (data.length === 0) return { ok: true, user: null };
 
     const row =
       data.find((r: any) => String(r?.email || '').toLowerCase().trim() === normalizedEmail) ||
       data[0];
+
     return {
-      id: row.id,
-      name: row.name,
-      age: row.age || undefined,
-      email: row.email,
-      provider: row.provider,
-      verified: Boolean(row.verified),
-      role: row.role || 'user',
-      isBanned: Boolean(row.is_banned),
-      banReason: row.ban_reason || undefined,
-      createdAt: row.created_at,
-      lastLoginAt: row.last_login_at,
+      ok: true,
+      user: {
+        id: row.id,
+        name: row.name,
+        age: row.age || undefined,
+        email: row.email,
+        provider: row.provider,
+        verified: Boolean(row.verified),
+        role: row.role || 'user',
+        isBanned: Boolean(row.is_banned),
+        banReason: row.ban_reason || undefined,
+        createdAt: row.created_at,
+        lastLoginAt: row.last_login_at,
+        ...(row.platform ? { platform: row.platform } : {}),
+      } as UserRecord & { platform?: string },
     };
-  } catch (err) {
-    return null;
+  } catch {
+    return { ok: false, user: null };
+  }
+}
+
+export async function getSupabaseUserByEmail(email: string): Promise<UserRecord | null> {
+  const res = await lookupSupabaseUserByEmail(email);
+  return res.user;
+}
+
+/**
+ * Checks Supabase GoTrue Auth (auth.users) directly for ban status so banning a user
+ * from Supabase Dashboard -> Authentication -> Users immediately logs them out everywhere.
+ */
+export async function checkSupabaseAuthBanStatus(email: string): Promise<{
+  checked: boolean;
+  isBanned: boolean;
+  existsInAuth?: boolean;
+}> {
+  const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !anonKey) return { checked: false, isBanned: false };
+
+  const normalizedEmail = email.toLowerCase().trim();
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(normalizedEmail)) {
+    return { checked: false, isBanned: false };
+  }
+
+  // 1. If service role key is set, query GoTrue Admin Users API directly
+  if (serviceRoleKey) {
+    try {
+      const adminRes = await fetch(
+        `${url}/auth/v1/admin/users?filter=${encodeURIComponent(normalizedEmail)}&per_page=10`,
+        {
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+          cache: 'no-store',
+        }
+      );
+      if (adminRes.ok) {
+        const json = await adminRes.json().catch(() => null);
+        const list = Array.isArray(json?.users) ? json.users : [];
+        const matched = list.find(
+          (u: any) => String(u?.email || '').toLowerCase().trim() === normalizedEmail
+        );
+        if (!matched) return { checked: true, isBanned: false, existsInAuth: false };
+        const bannedUntil = matched?.banned_until ? new Date(matched.banned_until).getTime() : 0;
+        return {
+          checked: true,
+          isBanned: Boolean(bannedUntil && bannedUntil > Date.now()),
+          existsInAuth: true,
+        };
+      }
+    } catch {}
+  }
+
+  // 2. Otherwise check GoTrue password token endpoint for deterministic users (catches user_banned)
+  try {
+    const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        apikey: anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: normalizedEmail,
+        password: deterministicAuthPassword(normalizedEmail),
+      }),
+      cache: 'no-store',
+    });
+
+    if (res.ok) {
+      return { checked: true, isBanned: false, existsInAuth: true };
+    }
+
+    const errJson = await res.json().catch(() => null);
+    const code = String(errJson?.error_code || errJson?.error || '').toLowerCase();
+    const msg = String(errJson?.msg || errJson?.error_description || '').toLowerCase();
+    if (code === 'user_banned' || msg.includes('user is banned') || msg.includes('banned')) {
+      return { checked: true, isBanned: true, existsInAuth: true };
+    }
+    return { checked: false, isBanned: false };
+  } catch {
+    return { checked: false, isBanned: false };
   }
 }
 
 /**
- * Sync user to Supabase in the background without ever overwriting Supabase ban flags
+ * Ensures the user also exists in Supabase GoTrue Auth (auth.users) so they appear in
+ * Supabase Dashboard -> Authentication -> Users across both Website & Android App.
  */
-export async function syncUserToSupabase(user: UserRecord): Promise<void> {
+export async function syncUserToSupabaseAuth(
+  user: UserRecord,
+  source: 'website' | 'android' = 'website'
+): Promise<{ synced: boolean; method?: string; error?: string }> {
+  const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
+  if (!url || !anonKey) return { synced: false, error: 'Missing Supabase config' };
+
+  const normalizedEmail = user.email.toLowerCase().trim();
+  // GoTrue requires a syntactically valid email with a real TLD
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(normalizedEmail) || normalizedEmail.endsWith('.auth')) {
+    return { synced: false, error: 'Non-routable email skipped for GoTrue Auth' };
+  }
+
+  const password = deterministicAuthPassword(normalizedEmail);
+  const metadata = {
+    name: user.name,
+    full_name: user.name,
+    provider: user.provider,
+    source,
+    platform: source,
+    last_platform: source,
+    platforms: [source],
+    verified: true,
+    ...(user.age ? { age: user.age } : {}),
+  };
+
+  // 1. Best path when SUPABASE_SERVICE_ROLE_KEY is configured: Admin API creates or updates confirmed user
+  if (serviceRoleKey) {
+    try {
+      const listRes = await fetch(
+        `${url}/auth/v1/admin/users?filter=${encodeURIComponent(normalizedEmail)}&per_page=10`,
+        {
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
+          cache: 'no-store',
+        }
+      );
+      if (listRes.ok) {
+        const listJson = await listRes.json().catch(() => null);
+        const existing = (Array.isArray(listJson?.users) ? listJson.users : []).find(
+          (u: any) => String(u?.email || '').toLowerCase().trim() === normalizedEmail
+        );
+        if (existing?.id) {
+          const prevPlatforms = Array.isArray(existing.user_metadata?.platforms)
+            ? existing.user_metadata.platforms
+            : existing.user_metadata?.source
+              ? [existing.user_metadata.source]
+              : [];
+          const mergedPlatforms = Array.from(new Set([...prevPlatforms, source]));
+          const platformLabel =
+            mergedPlatforms.includes('website') && mergedPlatforms.includes('android')
+              ? 'website + android'
+              : source;
+          await fetch(`${url}/auth/v1/admin/users/${existing.id}`, {
+            method: 'PUT',
+            headers: {
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              user_metadata: {
+                ...(existing.user_metadata || {}),
+                name: user.name,
+                full_name: user.name,
+                provider: user.provider,
+                last_platform: source,
+                platform: platformLabel,
+                platforms: mergedPlatforms,
+                verified: true,
+              },
+            }),
+          }).catch(() => {});
+          return { synced: true, method: 'admin_update' };
+        }
+      }
+
+      const adminRes = await fetch(`${url}/auth/v1/admin/users`, {
+        method: 'POST',
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: normalizedEmail,
+          password,
+          email_confirm: true,
+          user_metadata: metadata,
+          app_metadata: { provider: user.provider, providers: [user.provider], source },
+        }),
+      });
+      if (adminRes.ok) {
+        return { synced: true, method: 'admin_create' };
+      }
+    } catch {}
+  }
+
+  // 2. Check if user already exists in GoTrue via password sign-in and merge platform metadata
+  try {
+    const loginRes = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        apikey: anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: normalizedEmail,
+        password,
+      }),
+    });
+    if (loginRes.ok) {
+      const loginJson = await loginRes.json().catch(() => null);
+      const accessToken = loginJson?.access_token;
+      if (accessToken) {
+        const existingMeta = loginJson?.user?.user_metadata || {};
+        const prevPlatforms = Array.isArray(existingMeta.platforms)
+          ? existingMeta.platforms
+          : existingMeta.source
+            ? [existingMeta.source]
+            : [];
+        const mergedPlatforms = Array.from(new Set([...prevPlatforms, source]));
+        const platformLabel =
+          mergedPlatforms.includes('website') && mergedPlatforms.includes('android')
+            ? 'website + android'
+            : source;
+        await fetch(`${url}/auth/v1/user`, {
+          method: 'PUT',
+          headers: {
+            apikey: anonKey,
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            data: {
+              ...existingMeta,
+              name: user.name,
+              full_name: user.name,
+              provider: user.provider,
+              source: platformLabel,
+              platform: platformLabel,
+              last_platform: source,
+              platforms: mergedPlatforms,
+              last_seen_at: new Date().toISOString(),
+            },
+          }),
+        }).catch(() => {});
+      }
+      return { synced: true, method: 'token_signin' };
+    }
+  } catch {}
+
+  // 3. Create user in GoTrue Auth (/auth/v1/signup) so they appear in Supabase Auth -> Users
+  try {
+    const signupRes = await fetch(`${url}/auth/v1/signup`, {
+      method: 'POST',
+      headers: {
+        apikey: anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: normalizedEmail,
+        password,
+        data: metadata,
+      }),
+    });
+
+    if (signupRes.ok) {
+      return { synced: true, method: 'signup' };
+    }
+    const errText = await signupRes.text().catch(() => '');
+    return { synced: false, error: errText };
+  } catch (err: any) {
+    return { synced: false, error: err?.message || 'Auth sync failed' };
+  }
+}
+
+/**
+ * Sync user to Supabase public.users table without overwriting ban flags
+ */
+export async function syncUserToSupabase(
+  user: UserRecord,
+  source: 'website' | 'android' = 'website'
+): Promise<void> {
   const { url, key } = getSupabaseConfig();
   if (!url || !key) return;
 
   try {
-    const existingRemote = await getSupabaseUserByEmail(user.email);
+    const existingRemote = (await getSupabaseUserByEmail(user.email)) as
+      | (UserRecord & { platform?: string })
+      | null;
+    const ownerRole = isOwnerEmail(user.email) ? 'owner' : existingRemote?.role || user.role || 'user';
+    const prevPlatform = String(existingRemote?.platform || '').toLowerCase();
+    const mergedPlatform =
+      prevPlatform && prevPlatform !== source && !prevPlatform.includes(source)
+        ? 'website + android'
+        : prevPlatform || source;
+
     if (existingRemote) {
       await fetch(
         `${url}/rest/v1/users?email=eq.${encodeURIComponent(existingRemote.email)}`,
@@ -201,87 +515,135 @@ export async function syncUserToSupabase(user: UserRecord): Promise<void> {
             age: user.age || null,
             provider: user.provider,
             verified: user.verified,
-            role: user.role || existingRemote.role || 'user',
+            role: ownerRole,
             last_login_at: user.lastLoginAt,
           }),
         }
       );
-      return;
+    } else {
+      await fetch(`${url}/rest/v1/users`, {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates',
+        },
+        body: JSON.stringify({
+          id: user.id,
+          name: user.name,
+          age: user.age || null,
+          email: user.email.toLowerCase().trim(),
+          provider: user.provider,
+          verified: user.verified,
+          role: ownerRole,
+          is_banned: Boolean(user.isBanned),
+          ban_reason: user.banReason || null,
+          created_at: user.createdAt,
+          last_login_at: user.lastLoginAt,
+        }),
+      });
     }
 
-    await fetch(`${url}/rest/v1/users`, {
-      method: 'POST',
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates',
-      },
-      body: JSON.stringify({
-        id: user.id,
-        name: user.name,
-        age: user.age || null,
-        email: user.email,
-        provider: user.provider,
-        verified: user.verified,
-        role: user.role || 'user',
-        is_banned: Boolean(user.isBanned),
-        ban_reason: user.banReason || null,
-        created_at: user.createdAt,
-        last_login_at: user.lastLoginAt,
-      }),
-    });
+    // Best-effort update of optional `platform` column if added to public.users
+    await fetch(
+      `${url}/rest/v1/users?email=ilike.${encodeURIComponent(user.email.toLowerCase().trim())}`,
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ platform: mergedPlatform }),
+      }
+    ).catch(() => {});
   } catch (e) {
     console.warn('Supabase sync warning:', e);
   }
 }
 
 /**
- * Sync ban status to Supabase
+ * Updates last_login_at timestamp in Supabase for real-time active user monitoring
+ */
+export async function touchUserLastSeen(email: string): Promise<void> {
+  const { url, key } = getSupabaseConfig();
+  if (!url || !key || !email) return;
+  try {
+    await fetch(
+      `${url}/rest/v1/users?email=ilike.${encodeURIComponent(email.toLowerCase().trim())}`,
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          last_login_at: new Date().toISOString(),
+        }),
+      }
+    );
+  } catch {}
+}
+
+/**
+ * Sync ban status to Supabase (and local cache)
  */
 export async function syncBanToSupabase(
   email: string,
   isBanned: boolean,
   reason?: string
-): Promise<void> {
+): Promise<boolean> {
   const { url, key } = getSupabaseConfig();
-  if (!url || !key) return;
+  if (!url || !key) return false;
 
   try {
-    await fetch(`${url}/rest/v1/users?email=eq.${encodeURIComponent(email)}`, {
-      method: 'PATCH',
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        is_banned: isBanned,
-        ban_reason: isBanned ? reason : null,
-      }),
-    });
+    const res = await fetch(
+      `${url}/rest/v1/users?email=ilike.${encodeURIComponent(email.toLowerCase().trim())}`,
+      {
+        method: 'PATCH',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        },
+        body: JSON.stringify({
+          is_banned: isBanned,
+          ban_reason: isBanned ? reason || 'Suspended by platform administration' : null,
+        }),
+      }
+    );
+    return res.ok;
   } catch (e) {
     console.warn('Supabase ban update warning:', e);
+    return false;
   }
 }
 
 /**
  * Delete user from Supabase
  */
-export async function deleteUserFromSupabase(email: string): Promise<void> {
+export async function deleteUserFromSupabase(email: string): Promise<boolean> {
   const { url, key } = getSupabaseConfig();
-  if (!url || !key) return;
+  if (!url || !key) return false;
 
   try {
-    await fetch(`${url}/rest/v1/users?email=eq.${encodeURIComponent(email)}`, {
-      method: 'DELETE',
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${key}`,
-      },
-    });
+    const res = await fetch(
+      `${url}/rest/v1/users?email=ilike.${encodeURIComponent(email.toLowerCase().trim())}`,
+      {
+        method: 'DELETE',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+        },
+      }
+    );
+    return res.ok;
   } catch (e) {
     console.warn('Supabase delete warning:', e);
+    return false;
   }
 }
 
@@ -301,7 +663,7 @@ export function saveOrUpdateUser(user: {
   );
 
   const now = new Date().toISOString();
-  const isOwner = normalizedEmail === OWNER_EMAIL.toLowerCase();
+  const isOwner = isOwnerEmail(normalizedEmail);
 
   let resultUser: UserRecord;
 
@@ -313,6 +675,7 @@ export function saveOrUpdateUser(user: {
       age: user.age && user.age > 0 ? user.age : existing.age,
       provider: user.provider || existing.provider,
       avatarUrl: user.avatarUrl || existing.avatarUrl,
+      verified: true,
       role: isOwner ? 'owner' : existing.role || 'user',
       isBanned: isOwner ? false : Boolean(existing.isBanned),
       lastLoginAt: now,
@@ -341,9 +704,6 @@ export function saveOrUpdateUser(user: {
     fs.writeFileSync(DB_FILE, JSON.stringify(users, null, 2), 'utf-8');
   } catch {}
 
-  // Trigger non-blocking Supabase sync
-  syncUserToSupabase(resultUser).catch(() => {});
-
   return resultUser;
 }
 
@@ -354,9 +714,9 @@ export function getUserByEmail(email: string): UserRecord | null {
 }
 
 export function isUserBanned(email: string): boolean {
+  if (isOwnerEmail(email)) return false;
   const user = getUserByEmail(email);
   if (!user) return false;
-  if (user.email.toLowerCase() === OWNER_EMAIL.toLowerCase()) return false;
   return Boolean(user.isBanned);
 }
 
@@ -367,7 +727,7 @@ export function banUser(
 ): { success: boolean; user?: UserRecord; error?: string } {
   ensureDbFile();
   const normalizedEmail = email.toLowerCase().trim();
-  if (normalizedEmail === OWNER_EMAIL.toLowerCase()) {
+  if (isOwnerEmail(normalizedEmail)) {
     return { success: false, error: 'Cannot ban the platform owner.' };
   }
 
@@ -376,52 +736,40 @@ export function banUser(
     (u) => u.email.toLowerCase().trim() === normalizedEmail
   );
 
-  if (index === -1) {
-    return { success: false, error: 'User not found.' };
+  if (index >= 0) {
+    users[index].isBanned = ban;
+    if (ban) {
+      users[index].banReason = reason || 'Suspended by platform administrator';
+      users[index].bannedAt = new Date().toISOString();
+    } else {
+      delete users[index].banReason;
+      delete users[index].bannedAt;
+    }
+    try {
+      fs.writeFileSync(DB_FILE, JSON.stringify(users, null, 2), 'utf-8');
+    } catch {}
   }
 
-  users[index].isBanned = ban;
-  if (ban) {
-    users[index].banReason = reason || 'Suspended by platform administrator';
-    users[index].bannedAt = new Date().toISOString();
-  } else {
-    delete users[index].banReason;
-    delete users[index].bannedAt;
-  }
-
-  try {
-    fs.writeFileSync(DB_FILE, JSON.stringify(users, null, 2), 'utf-8');
-    // Sync ban status to Supabase
-    syncBanToSupabase(email, ban, reason).catch(() => {});
-    return { success: true, user: users[index] };
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to update user status.' };
-  }
+  syncBanToSupabase(normalizedEmail, ban, reason).catch(() => {});
+  return { success: true, user: index >= 0 ? users[index] : undefined };
 }
 
 export function deleteUser(email: string): { success: boolean; error?: string } {
   ensureDbFile();
   const normalizedEmail = email.toLowerCase().trim();
-  if (normalizedEmail === OWNER_EMAIL.toLowerCase()) {
+  if (isOwnerEmail(normalizedEmail)) {
     return { success: false, error: 'Cannot delete the platform owner.' };
   }
 
   const users = readAllUsers();
-  const initialLength = users.length;
   const filtered = users.filter(
     (u) => u.email.toLowerCase().trim() !== normalizedEmail
   );
 
-  if (filtered.length === initialLength) {
-    return { success: false, error: 'User not found.' };
-  }
-
   try {
     fs.writeFileSync(DB_FILE, JSON.stringify(filtered, null, 2), 'utf-8');
-    // Delete from Supabase
-    deleteUserFromSupabase(email).catch(() => {});
-    return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Failed to delete user.' };
-  }
+  } catch {}
+
+  deleteUserFromSupabase(normalizedEmail).catch(() => {});
+  return { success: true };
 }

@@ -1,10 +1,5 @@
 import * as cheerio from 'cheerio';
 import { Agent, fetch as undiciFetch } from 'undici';
-import { APP_CONFIG } from './config';
-
-const undiciAgent = new Agent({
-  maxHeaderSize: 524288, // 512KB to prevent HeadersOverflowError on Google Gemini / Cloudflare
-});
 import { SAMPLE_CONVERSATIONS } from './sample-data';
 import {
   ChatMessage,
@@ -18,6 +13,10 @@ import {
   calculateAccurateEstimatedPages,
   type SupportedPlatform,
 } from './ai-url-helpers';
+
+const undiciAgent = new Agent({
+  maxHeaderSize: 524288, // 512KB to prevent HeadersOverflowError on Google Gemini / Cloudflare
+});
 
 export {
   isValidAiShareUrl,
@@ -74,7 +73,6 @@ export function validateUrlSafety(rawUrl: string): {
 
     const parsed = new URL(trimmed);
 
-    // Hostname check: prevent SSRF to local IP ranges
     const hostname = parsed.hostname.toLowerCase();
     if (
       hostname === 'localhost' ||
@@ -97,45 +95,101 @@ export function validateUrlSafety(rawUrl: string): {
 
 /**
  * Strictly identifies and purges internal script artifacts, telemetry JSON blobs,
- * or statsig auth configuration strings.
+ * redacted plugin notices, or statsig auth configuration strings.
  */
 export function isGarbageScriptOrTelemetry(text: string): boolean {
   if (!text) return true;
   const t = text.trim();
+  if (!t) return true;
+  if (/^The output of this (?:plugin|tool|action) was redacted\.?$/i.test(t)) return true;
+  if (/^This content is no longer available\.?$/i.test(t)) return true;
   if (t.startsWith('{"') || t.startsWith('{ "') || t.startsWith('[{"') || t.startsWith('{\\"')) return true;
   if (t.includes('dangerousOriginBypassScriptNonce')) return true;
   if (t.includes('statsig::') || t.includes('layer_exposure')) return true;
   if (t.includes('emailFieldPresentation') || t.includes('auth_login_signup_opt')) return true;
   if (t.includes('holdout-stable-id')) return true;
-  if (t.includes('AF_initDataCallback') || t.includes('WLS_state')) return true;
+  if (t.includes('AF_initDataCallback') || t.includes('WLS_state') || t.includes('WIZ_global_data')) return true;
+  if (t.includes('__next_f.push') || t.includes('streamController.enqueue')) return true;
   const jsonChars = (t.match(/[{}\\"\":]/g) || []).length;
-  if (t.length > 80 && jsonChars / t.length > 0.12) return true;
+  if (t.length > 100 && !t.includes('```') && jsonChars / t.length > 0.16) return true;
   return false;
 }
 
 /**
- * Cleans markdown text by stripping raw internal JSX, DIL or ChatGPT widget artifacts,
- * converting text/badges to clean formatting, and removing garbage unicode characters.
+ * Strips ChatGPT Private Use Area (PUA) tokens (\ue200...\ue201) cleanly,
+ * extracting entity display names when present and dropping internal cite/search keys.
+ */
+function stripChatGptPuaTokens(text: string): string {
+  return text
+    // \ue200entity\ue202["type","Display Name",...]\ue201 -> Display Name
+    .replace(/\ue200entity\ue202(\[[^\]]*\])\ue201/g, (_m, arrStr) => {
+      try {
+        const parsed = JSON.parse(arrStr);
+        if (Array.isArray(parsed) && typeof parsed[1] === 'string') {
+          return parsed[1];
+        }
+      } catch {}
+      return '';
+    })
+    // Other PUA structured tokens: \ue200cite\ue202...\ue201, \ue200filecite\ue202...\ue201, \ue200navlist\ue202...\ue201
+    .replace(/\ue200[\s\S]*?\ue201/g, '')
+    // Any remaining Private Use Area characters
+    .replace(/[\uE000-\uF8FF]/g, '')
+    // ChatGPT file/search citation markers like 【10†source】
+    .replace(/【\d+(?:†[^】]*)?】/g, '');
+}
+
+/**
+ * Cleans markdown text by stripping raw internal JSX, plugin redactions, PUA tokens,
+ * and platform widget artifacts while preserving user-visible fenced code blocks, tables, and all Unicode languages.
  */
 export function sanitizeMarkdownContent(raw: string): string {
   if (!raw) return '';
   if (isGarbageScriptOrTelemetry(raw)) return '';
-  return raw
-    .replace(/<Entity[^>]*\/?>/gi, '') // strip ChatGPT internal Entity tags (e.g. <Entity value="Selenium".../>)
-    .replace(/<divider[^>]*\/?>/gi, '') // strip internal divider tags (e.g. <divider color="subtle"/>)
-    .replace(/<citation[^>]*\/?>/gi, '') // strip citation tags
-    .replace(/<[A-Za-z][A-Za-z0-9_-]*(?:\s+[^>]*?)?\/?>/gi, (tag) => {
-      // allow standard safe markdown formatting HTML tags, strip all XML/component tags
-      if (/^<\/?(?:b|i|u|strong|em|p|br|code|pre)\b/i.test(tag)) return tag;
-      return '';
-    })
+
+  // Preserve fenced code blocks intact while sanitizing prose around them
+  const codeBlocks: string[] = [];
+  let work = raw.replace(/```[\s\S]*?```/g, (block) => {
+    const token = `__QS_CODE_BLOCK_${codeBlocks.length}__`;
+    codeBlocks.push(block);
+    return token;
+  });
+
+  work = stripChatGptPuaTokens(work)
+    // Remove redacted plugin / tool output lines
+    .replace(/^[ \t]*The output of this (?:plugin|tool|action) was redacted\.?[ \t]*$/gim, '')
+    .replace(/The output of this (?:plugin|tool|action) was redacted\.?/gi, '')
+    // Remove internal reasoning / tool tags
+    .replace(/<antThinking>[\s\S]*?<\/antThinking>/gi, '')
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, '')
+    .replace(/<search_results>[\s\S]*?<\/search_results>/gi, '')
+    .replace(/<tool_code>[\s\S]*?<\/tool_code>/gi, '')
+    .replace(/<tool_output>[\s\S]*?<\/tool_output>/gi, '')
+    // Convert Claude artifacts XML into clean markdown
+    .replace(/<antArtifact[^>]*title="([^"]*)"[^>]*>([\s\S]*?)<\/antArtifact>/gi, '\n\n**$1**\n\n$2\n\n')
+    .replace(/<antArtifact[^>]*>([\s\S]*?)<\/antArtifact>/gi, '\n\n$1\n\n')
+    // Strip ChatGPT / platform internal widget tags
+    .replace(/<Entity[^>]*\/?>/gi, '')
+    .replace(/<divider[^>]*\/?>/gi, '')
+    .replace(/<citation[^>]*\/?>/gi, '')
+    .replace(/<AsyncImage[^>]*\/?>/gi, '')
     .replace(/<badge[^>]*>(.*?)<\/badge>/gi, '($1) ')
-    .replace(/<text[^>]*>(.*?)<\/text>/gi, '$1') // clean XML text tags completely
+    .replace(/<text[^>]*>(.*?)<\/text>/gi, '$1')
     .replace(/\{@body[\s\S]*?\}/g, '')
     .replace(/<\/?(?:grid|grid-item|box|row|checkbox|button)[^>]*>/gi, '')
-    .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '') // remove unprintable emoji surrogates
+    .replace(/<[A-Za-z][A-Za-z0-9_-]*(?:\s+[^>]*?)?\/?>/gi, (tag) => {
+      if (/^<\/?(?:b|i|u|strong|em|p|br|code|pre|sub|sup)\b/i.test(tag)) return tag;
+      return '';
+    })
+    .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '') // strip surrogate emoji pairs cleanly
     .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+  // Restore fenced code blocks
+  work = work.replace(/__QS_CODE_BLOCK_(\d+)__/g, (_m, idx) => codeBlocks[Number(idx)] || '');
+
+  return work.trim();
 }
 
 /**
@@ -145,25 +199,26 @@ async function prefetchImagesAsBase64(imageUrls: string[]): Promise<Map<string, 
   const imageMap = new Map<string, string>();
   if (!imageUrls || imageUrls.length === 0) return imageMap;
 
-  // Limit concurrency to 8 parallel downloads to avoid socket exhaustion
-  const maxImages = imageUrls.slice(0, 30);
+  const unique = [...new Set(imageUrls.filter((u) => typeof u === 'string' && u.startsWith('http')))].slice(0, 35);
   await Promise.all(
-    maxImages.map(async (url) => {
+    unique.map(async (url) => {
       try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 6000);
+        const timeout = setTimeout(() => controller.abort(), 7000);
         const res = await fetch(url, {
           signal: controller.signal,
           headers: {
             'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
           },
         });
         clearTimeout(timeout);
         if (res.ok) {
+          const mime = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+          if (!mime.startsWith('image/')) return;
           const ab = await res.arrayBuffer();
+          if (ab.byteLength < 100) return;
           const b64 = Buffer.from(ab).toString('base64');
-          const mime = res.headers.get('content-type') || 'image/jpeg';
           imageMap.set(url, `data:${mime};base64,${b64}`);
         }
       } catch {
@@ -174,16 +229,197 @@ async function prefetchImagesAsBase64(imageUrls: string[]): Promise<Map<string, 
   return imageMap;
 }
 
+const SKIPPED_CHATGPT_CONTENT_TYPES = new Set([
+  'code',
+  'thoughts',
+  'reasoning_recap',
+  'model_editable_context',
+  'user_editable_context',
+  'execution_output',
+  'tether_browsing_display',
+  'tether_quote',
+  'system_error',
+  'sonic_webpage',
+  'super_widget',
+]);
+
+function isImageCandidateUrl(u: string): boolean {
+  if (!u || !u.startsWith('http')) return false;
+  return (
+    u.includes('images.openai.com') ||
+    u.includes('oaiusercontent.com') ||
+    u.includes('sdmntpr') ||
+    /\.(?:png|jpe?g|webp|gif)(?:\?|$)/i.test(u)
+  );
+}
+
 /**
- * Extracts conversation from ChatGPT using the official backend-api endpoint.
- * Accurately filters out internal python interpreter scripts, thoughts, and hidden drafts,
- * and fetches embedded diagrams/flowcharts as high-resolution base64 images.
+ * Extracts ordered ChatGPT messages from either linear_conversation or mapping tree
+ */
+async function parseChatGptPayload(
+  data: any,
+  url: string,
+  shareId: string
+): Promise<ConversationData | null> {
+  const title = data?.title || 'ChatGPT Conversation Notes';
+  const safeUrls: string[] = Array.isArray(data?.safe_urls) ? data.safe_urls : [];
+  const openAiImgs = safeUrls.filter((u) => typeof u === 'string' && isImageCandidateUrl(u));
+
+  // Collect raw items in chronological order
+  let rawItems: any[] = [];
+  if (Array.isArray(data?.linear_conversation) && data.linear_conversation.length > 0) {
+    rawItems = data.linear_conversation;
+  } else if (data?.mapping && typeof data.mapping === 'object') {
+    const mapping = data.mapping;
+    if (data.current_node && mapping[data.current_node]) {
+      const chain: any[] = [];
+      let curId: string | null = data.current_node;
+      const visited = new Set<string>();
+      while (curId && mapping[curId] && !visited.has(curId)) {
+        visited.add(curId);
+        chain.push(mapping[curId]);
+        curId = mapping[curId].parent || null;
+      }
+      rawItems = chain.reverse();
+    } else {
+      rawItems = Object.values(mapping).sort(
+        (a: any, b: any) => (a?.message?.create_time || 0) - (b?.message?.create_time || 0)
+      );
+    }
+  }
+
+  // Also scan markdown image URLs and attachment URLs inside messages
+  const discoveredImgUrls: string[] = [...openAiImgs];
+  for (const item of rawItems) {
+    const msg = item?.message;
+    if (!msg) continue;
+    const parts = Array.isArray(msg.content?.parts) ? msg.content.parts : [];
+    for (const p of parts) {
+      if (typeof p === 'string') {
+        const mdImgs = [...p.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gi)];
+        for (const m of mdImgs) discoveredImgUrls.push(m[1]);
+      } else if (p && typeof p === 'object') {
+        const directUrl = p.url || p.download_url || p.src;
+        if (typeof directUrl === 'string' && directUrl.startsWith('http')) {
+          discoveredImgUrls.push(directUrl);
+        }
+      }
+    }
+    const atts = Array.isArray(msg.metadata?.attachments) ? msg.metadata.attachments : [];
+    for (const att of atts) {
+      const attUrl = att?.url || att?.download_url;
+      if (typeof attUrl === 'string' && attUrl.startsWith('http') && isImageCandidateUrl(attUrl)) {
+        discoveredImgUrls.push(attUrl);
+      }
+    }
+  }
+
+  const imageMap = await prefetchImagesAsBase64(discoveredImgUrls);
+  const messages: ChatMessage[] = [];
+  let asyncImgCounter = 0;
+
+  for (const item of rawItems) {
+    const msg = item?.message;
+    if (!msg) continue;
+
+    const role = msg.author?.role;
+    const contentType = msg.content?.content_type;
+    const isHidden = msg.metadata?.is_visually_hidden_from_conversation;
+    const recipient = msg.recipient;
+
+    if (role !== 'user' && role !== 'assistant') continue;
+    if (isHidden === true) continue;
+    if (recipient && recipient !== 'all') continue;
+    if (contentType && SKIPPED_CHATGPT_CONTENT_TYPES.has(contentType)) continue;
+
+    let text = '';
+    const extraImageLines: string[] = [];
+
+    if (Array.isArray(msg.content?.parts)) {
+      const stringParts: string[] = [];
+      for (const p of msg.content.parts) {
+        if (typeof p === 'string' && p.trim().length > 0) {
+          stringParts.push(p);
+        } else if (p && typeof p === 'object') {
+          const directUrl = p.url || p.download_url || p.src;
+          if (typeof directUrl === 'string' && directUrl.startsWith('http')) {
+            const resolved = imageMap.get(directUrl) || directUrl;
+            extraImageLines.push(`![Image](${resolved})`);
+          }
+        }
+      }
+      text = stringParts.join('\n\n');
+    } else if (typeof msg.content?.text === 'string') {
+      text = msg.content.text;
+    }
+
+    // Map <AsyncImage query="..." /> to embedded markdown image with base64 data URL
+    text = text.replace(
+      /<AsyncImage\s+query="([^"]+)"[^>]*\/>/g,
+      (_match: string, query: string) => {
+        const assignedUrl = openAiImgs[asyncImgCounter] || '';
+        asyncImgCounter++;
+        const dataUrl = imageMap.get(assignedUrl) || assignedUrl;
+        const cleanQuery = query.replace(/\s+logo\b/gi, '').replace(/^diagram:\s*/i, '').trim();
+        if (dataUrl) {
+          return `\n\n![Diagram: ${cleanQuery}](${dataUrl})\n\n`;
+        }
+        return `\n\n**[Diagram: ${cleanQuery}]**\n\n`;
+      }
+    );
+
+    // Replace inline http image links with prefetched base64 data URLs when available
+    text = text.replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/gi, (match, alt, imgUrl) => {
+      const resolved = imageMap.get(imgUrl);
+      return resolved ? `![${alt}](${resolved})` : match;
+    });
+
+    if (extraImageLines.length > 0) {
+      text = [text, ...extraImageLines].filter(Boolean).join('\n\n');
+    }
+
+    const cleaned = sanitizeMarkdownContent(text);
+    if (cleaned) {
+      messages.push({
+        id: msg.id || `msg-${messages.length + 1}`,
+        role: role as MessageRole,
+        authorName: role === 'user' ? 'USER' : 'ASSISTANT',
+        content: cleaned,
+        timestamp: msg.create_time ? msg.create_time * 1000 : undefined,
+      });
+    }
+  }
+
+  if (messages.length === 0) return null;
+
+  const userCount = messages.filter((m) => m.role === 'user').length;
+  const assistantCount = messages.filter((m) => m.role === 'assistant').length;
+  return {
+    id: shareId,
+    title,
+    sourceUrl: url,
+    createdAt: data.create_time
+      ? new Date(data.create_time * 1000).toISOString()
+      : new Date().toISOString(),
+    messages,
+    stats: {
+      userMessages: userCount,
+      assistantMessages: assistantCount,
+      totalMessages: messages.length,
+      estimatedPages: calculateAccurateEstimatedPages(messages),
+    },
+  };
+}
+
+/**
+ * Extracts conversation from ChatGPT using the official backend-api endpoint
+ * and falls back cleanly to HTML/flight payloads.
  */
 async function extractChatGPT(url: string, shareId: string): Promise<ApiExtractResponse> {
   const apiUrl = `https://chatgpt.com/backend-api/share/${shareId}`;
   const headers = {
     'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     Accept: 'application/json',
     'Accept-Language': 'en-US,en;q=0.9',
     'Cache-Control': 'no-cache',
@@ -195,156 +431,9 @@ async function extractChatGPT(url: string, shareId: string): Promise<ApiExtractR
 
     if (apiRes.status === 200) {
       const data = await apiRes.json();
-      const title = data.title || 'ChatGPT Exam Notes';
-      const messages: ChatMessage[] = [];
-
-      // Extract and prefetch diagram images from safe_urls
-      const safeUrls: string[] = Array.isArray(data.safe_urls) ? data.safe_urls : [];
-      const openAiImgs = safeUrls.filter(
-        (u) => typeof u === 'string' && u.includes('images.openai.com')
-      );
-      const imageMap = await prefetchImagesAsBase64(openAiImgs);
-
-      let asyncImgCounter = 0;
-
-      if (Array.isArray(data.linear_conversation)) {
-        for (const item of data.linear_conversation) {
-          const msg = item.message;
-          if (!msg) continue;
-          const role = msg.author?.role;
-          const contentType = msg.content?.content_type;
-          const isHidden = msg.metadata?.is_visually_hidden_from_conversation;
-
-          // 1. Skip system messages, tools, and visually hidden drafts
-          if (role !== 'user' && role !== 'assistant') continue;
-          if (isHidden === true) continue;
-
-          // 2. Skip internal python interpreter scripts, thoughts, and context mutations
-          if (
-            contentType === 'code' ||
-            contentType === 'thoughts' ||
-            contentType === 'reasoning_recap' ||
-            contentType === 'model_editable_context'
-          ) {
-            continue;
-          }
-
-          let text = '';
-          if (Array.isArray(msg.content?.parts)) {
-            // For user prompt: extract string text, do NOT prepend garbage unicode
-            const stringParts = msg.content.parts.filter(
-              (p: any) => typeof p === 'string' && p.trim().length > 0
-            );
-            text = stringParts.join('\n\n');
-          } else if (typeof msg.content?.text === 'string') {
-            text = msg.content.text;
-          }
-
-          // Map <AsyncImage query="..." /> to embedded markdown image with base64 data URL
-          text = text.replace(
-            /<AsyncImage\s+query="([^"]+)"[^>]*\/>/g,
-            (_match: string, query: string) => {
-              const assignedUrl = openAiImgs[asyncImgCounter] || '';
-              asyncImgCounter++;
-              const dataUrl = imageMap.get(assignedUrl) || assignedUrl;
-              const cleanQuery = query.replace(/\s+logo\b/gi, '').replace(/^diagram:\s*/i, '').trim();
-              if (dataUrl) {
-                return `\n\n![Diagram: ${cleanQuery}](${dataUrl})\n\n`;
-              }
-              return `\n\n**[Diagram: ${cleanQuery}]**\n\n`;
-            }
-          );
-
-          const cleaned = sanitizeMarkdownContent(text);
-          if (cleaned) {
-            messages.push({
-              id: msg.id || `msg-${messages.length + 1}`,
-              role: role as MessageRole,
-              authorName: role === 'user' ? 'USER' : 'ASSISTANT',
-              content: cleaned,
-              timestamp: msg.create_time ? msg.create_time * 1000 : undefined,
-            });
-          }
-        }
-      } else if (data.mapping) {
-        // Fallback to mapping tree with the same strict filters
-        const nodes = Object.values(data.mapping);
-        for (const node of nodes as any[]) {
-          const msg = node?.message;
-          if (!msg) continue;
-          const role = msg.author?.role;
-          const contentType = msg.content?.content_type;
-          const isHidden = msg.metadata?.is_visually_hidden_from_conversation;
-
-          if (role !== 'user' && role !== 'assistant') continue;
-          if (isHidden === true) continue;
-          if (
-            contentType === 'code' ||
-            contentType === 'thoughts' ||
-            contentType === 'reasoning_recap' ||
-            contentType === 'model_editable_context'
-          ) {
-            continue;
-          }
-
-          let text = '';
-          const parts = msg.content?.parts || [];
-          for (const p of parts) {
-            if (typeof p === 'string' && p.trim().length > 0) {
-              text += (text ? '\n\n' : '') + p;
-            }
-          }
-
-          text = text.replace(
-            /<AsyncImage\s+query="([^"]+)"[^>]*\/>/g,
-            (_match: string, query: string) => {
-              const assignedUrl = openAiImgs[asyncImgCounter] || '';
-              asyncImgCounter++;
-              const dataUrl = imageMap.get(assignedUrl) || assignedUrl;
-              const cleanQuery = query.replace(/\s+logo\b/gi, '').replace(/^diagram:\s*/i, '').trim();
-              if (dataUrl) {
-                return `\n\n![Diagram: ${cleanQuery}](${dataUrl})\n\n`;
-              }
-              return `\n\n**[Diagram: ${cleanQuery}]**\n\n`;
-            }
-          );
-
-          const cleaned = sanitizeMarkdownContent(text);
-          if (cleaned) {
-            messages.push({
-              id: msg.id || `msg-${messages.length + 1}`,
-              role: role as MessageRole,
-              authorName: role === 'user' ? 'USER' : 'ASSISTANT',
-              content: cleaned,
-              timestamp: msg.create_time ? msg.create_time * 1000 : undefined,
-            });
-          }
-        }
-      }
-
-      if (messages.length > 0) {
-        const userCount = messages.filter((m) => m.role === 'user').length;
-        const assistantCount = messages.filter((m) => m.role === 'assistant').length;
-        const estimatedPages = calculateAccurateEstimatedPages(messages);
-
-        return {
-          success: true,
-          conversation: {
-            id: shareId,
-            title,
-            sourceUrl: url,
-            createdAt: data.create_time
-              ? new Date(data.create_time * 1000).toISOString()
-              : new Date().toISOString(),
-            messages,
-            stats: {
-              userMessages: userCount,
-              assistantMessages: assistantCount,
-              totalMessages: messages.length,
-              estimatedPages,
-            },
-          },
-        };
+      const conversation = await parseChatGptPayload(data, url, shareId);
+      if (conversation) {
+        return { success: true, conversation };
       }
     }
 
@@ -359,13 +448,12 @@ async function extractChatGPT(url: string, shareId: string): Promise<ApiExtractR
     console.warn('ChatGPT API fetch error, attempting HTML fallback:', err);
   }
 
-  // HTML Fallback
   return extractHtmlFallback(url);
 }
 
 /**
  * Extracts conversation from Claude public share links via Claude's chat_shares API
- * with HTML/RSC fallback (never falls back to dummy boilerplate text).
+ * with HTML/RSC fallback.
  */
 async function extractClaude(url: string, shareId: string): Promise<ApiExtractResponse> {
   const normalizedUrl = url.trim().match(/^https?:\/\//i) ? url.trim() : `https://${url.trim()}`;
@@ -377,7 +465,6 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
   };
 
   try {
-    // 1. Primary: Claude public share JSON API
     const apiUrl = `https://claude.ai/api/chat_shares/${shareId}`;
     const apiRes = await undiciFetch(apiUrl, {
       dispatcher: undiciAgent,
@@ -504,7 +591,6 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
       };
     }
 
-    // 2. HTML / RSC fallback (__NEXT_DATA__, Next.js __next_f payload, or Claude message DOM selectors)
     const res = await undiciFetch(normalizedUrl, { dispatcher: undiciAgent, headers, redirect: 'follow' });
     if (res.status === 403 || res.status === 401) {
       return {
@@ -545,7 +631,6 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
       } catch {}
     }
 
-    // Search Next.js App Router self.__next_f scripts for embedded snapshot JSON
     const scriptText = $('script')
       .map((_, el) => $(el).html() || '')
       .get()
@@ -566,6 +651,8 @@ async function extractClaude(url: string, shareId: string): Promise<ApiExtractRe
         }
       } catch {}
     }
+
+    $('script, style, noscript, template').remove();
 
     if (messages.length === 0) {
       $('[data-testid="user-message"], [data-testid="claude-message"], .font-user-message, .font-claude-message').each((i, el) => {
@@ -627,12 +714,14 @@ function collectGeminiImages(
 ): Array<{ url: string; filename: string; placeholder?: string }> {
   if (!node || !Array.isArray(node)) return found;
 
-  // Match pattern: [ [null, 1, filename, lh3Url, ...], [placeholderUrl], ... ]
+  const isUsefulGeminiImg = (u: string) =>
+    u.startsWith('https://lh3.googleusercontent.com/') && !/=s(?:16|24|32|48|64)(?:-|$)/.test(u);
+
   if (
     Array.isArray(node[0]) &&
-    Array.isArray(node[0][3]) === false &&
+    !Array.isArray(node[0][3]) &&
     typeof node[0][3] === 'string' &&
-    node[0][3].startsWith('https://lh3.googleusercontent.com/')
+    isUsefulGeminiImg(node[0][3])
   ) {
     const imgUrl = node[0][3];
     const filename = typeof node[0][2] === 'string' ? node[0][2] : 'gemini_image.png';
@@ -644,11 +733,7 @@ function collectGeminiImages(
     }
   }
 
-  // Match pattern: [null, 1, filename, lh3Url, ...] directly (user uploads or inner entries)
-  if (
-    typeof node[3] === 'string' &&
-    node[3].startsWith('https://lh3.googleusercontent.com/')
-  ) {
+  if (typeof node[3] === 'string' && isUsefulGeminiImg(node[3])) {
     const imgUrl = node[3];
     const filename = typeof node[2] === 'string' ? node[2] : 'gemini_image.png';
     if (!seenUrls.has(imgUrl)) {
@@ -667,7 +752,7 @@ function collectGeminiImages(
 
 /**
  * Extracts real conversation turns & images from Google Gemini public share links
- * via Gemini's batchexecute RPC (`ujx1Bf`). Never returns landing showcase dummy prompts.
+ * via Gemini's batchexecute RPC (`ujx1Bf`).
  */
 async function extractGemini(url: string): Promise<ApiExtractResponse> {
   const normalizedUrl = url.trim().match(/^https?:\/\//i) ? url.trim() : `https://${url.trim()}`;
@@ -679,7 +764,6 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
   };
 
   try {
-    // 1. Follow redirects (share.gemini.google/... -> gemini.google.com/share/<id>)
     let currentUrl = normalizedUrl;
     let res = await undiciFetch(currentUrl, {
       dispatcher: undiciAgent,
@@ -715,7 +799,6 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
       };
     }
 
-    // 2. Call Google Gemini public share RPC `ujx1Bf`
     const bl =
       html.match(/"cfb2h":"([^"]+)"/)?.[1] || 'boq_gemini-web-uiserver_20261202.14_p0';
     const fSid = html.match(/"FdrFJe":"([^"]+)"/)?.[1] || '';
@@ -765,14 +848,21 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
           (typeof parsedInner?.[0]?.[2]?.[1] === 'string' && parsedInner[0][2][1].trim()) ||
           'Gemini Shared Conversation';
 
-        // Collect all lh3 image URLs across every turn to prefetch concurrently as base64
         const allImageUrls: string[] = [];
         const parsedTurnEntries = rawTurns.map((turn: any) => {
           const userParts: string[] = [];
           const userBlock = turn?.[2]?.[0];
           if (Array.isArray(userBlock)) {
             for (const p of userBlock) {
-              if (typeof p === 'string' && p.trim()) userParts.push(p.trim());
+              if (typeof p === 'string' && p.trim()) {
+                userParts.push(p.trim());
+              } else if (Array.isArray(p)) {
+                for (const sub of p) {
+                  if (typeof sub === 'string' && sub.trim() && !/^(?:c|r|rc)_[a-f0-9]+$/i.test(sub.trim())) {
+                    userParts.push(sub.trim());
+                  }
+                }
+              }
             }
           }
           const userImages = collectGeminiImages(turn?.[2]?.[0]?.[4]);
@@ -784,6 +874,11 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
             : [];
           const modelImages = collectGeminiImages(candidate);
           modelImages.forEach((img) => allImageUrls.push(img.url));
+
+          for (const mp of modelParts) {
+            const mdImgs = [...mp.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gi)];
+            for (const m of mdImgs) allImageUrls.push(m[1]);
+          }
 
           return {
             userText: userParts.join('\n\n'),
@@ -818,7 +913,6 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
           let cleanedModel = sanitizeMarkdownContent(entry.modelText);
           const usedUrls = new Set<string>();
 
-          // Replace Gemini image_generation_content placeholders with embedded base64 images
           for (const img of entry.modelImages) {
             const resolved = imageMap.get(img.url) || img.url;
             if (img.placeholder && cleanedModel.includes(img.placeholder)) {
@@ -827,8 +921,15 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
             }
           }
 
-          // Clean any unmapped placeholder URLs and append remaining generated images
-          cleanedModel = cleanedModel.replace(/https?:\/\/googleusercontent\.com\/image_generation_content\/[^\s)]+/g, '').trim();
+          // Replace inline http markdown images with base64
+          cleanedModel = cleanedModel.replace(/!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/gi, (match, alt, imgUrl) => {
+            const resolved = imageMap.get(imgUrl);
+            return resolved ? `![${alt}](${resolved})` : match;
+          });
+
+          cleanedModel = cleanedModel
+            .replace(/https?:\/\/googleusercontent\.com\/image_generation_content\/[^\s)]+/g, '')
+            .trim();
           const remainingModelImgs = entry.modelImages
             .filter((img) => !usedUrls.has(img.url))
             .map((img) => {
@@ -886,7 +987,8 @@ async function extractGemini(url: string): Promise<ApiExtractResponse> {
 }
 
 /**
- * Universal HTML fallback extractor for any public AI share link
+ * Universal HTML fallback extractor for any public AI share link.
+ * Strictly strips <script>, <style>, <noscript>, <template> before reading text so code never leaks!
  */
 async function extractHtmlFallback(url: string): Promise<ApiExtractResponse> {
   const normalizedUrl = url.trim().match(/^https?:\/\//i) ? url.trim() : `https://${url.trim()}`;
@@ -896,7 +998,7 @@ async function extractHtmlFallback(url: string): Promise<ApiExtractResponse> {
       dispatcher: undiciAgent,
       headers: {
         'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.9',
       },
@@ -906,6 +1008,9 @@ async function extractHtmlFallback(url: string): Promise<ApiExtractResponse> {
     const html = await res.text();
     const $ = cheerio.load(html);
 
+    // Strip all executable / non-content tags FIRST so JS/telemetry never leaks into extracted text
+    $('script, style, noscript, template, svg').remove();
+
     const title =
       $('title').text().replace(/[-|].*$/, '').trim() ||
       $('h1').first().text().trim() ||
@@ -913,26 +1018,27 @@ async function extractHtmlFallback(url: string): Promise<ApiExtractResponse> {
 
     const messages: ChatMessage[] = [];
 
-    // Check common article and message blocks
     $('article, [data-message-author-role], .prose, .markdown, div[class*="message"], div[class*="turn"]').each((i, el) => {
-      const text = $(el).text().trim();
-      if (text.length > 30) {
+      const $el = $(el);
+      const roleAttr = $el.attr('data-message-author-role');
+      const text = sanitizeMarkdownContent($el.text().trim());
+      if (text.length > 20 && !isPromotionalOrCarousel(text)) {
+        const role: MessageRole = roleAttr === 'user' ? 'user' : roleAttr === 'assistant' ? 'assistant' : i % 2 === 0 ? 'user' : 'assistant';
         messages.push({
           id: `gen-msg-${i + 1}`,
-          role: i % 2 === 0 ? 'user' : 'assistant',
-          authorName: i % 2 === 0 ? 'USER' : 'ASSISTANT',
-          content: sanitizeMarkdownContent(text),
+          role,
+          authorName: role === 'user' ? 'USER' : 'ASSISTANT',
+          content: text,
         });
       }
     });
 
-    // Fallback: extract from paragraphs and headings
     if (messages.length === 0) {
       const paras: string[] = [];
       $('p, h2, h3, blockquote, li').each((_, el) => {
-        const text = $(el).text().trim();
-        if (text.length > 30) {
-          paras.push(sanitizeMarkdownContent(text));
+        const text = sanitizeMarkdownContent($(el).text().trim());
+        if (text.length > 30 && !isPromotionalOrCarousel(text)) {
+          paras.push(text);
         }
       });
 
@@ -1000,7 +1106,6 @@ export async function extractAiConversation(url: string): Promise<ApiExtractResp
     };
   }
 
-  // Pre-loaded sample notes
   for (const sample of Object.values(SAMPLE_CONVERSATIONS)) {
     if (normalizedUrl.includes(sample.id) || sample.sourceUrl === normalizedUrl) {
       return {
@@ -1018,7 +1123,7 @@ export async function extractAiConversation(url: string): Promise<ApiExtractResp
       return extractHtmlFallback(normalizedUrl);
     }
     const res = await extractChatGPT(normalizedUrl, shareId);
-    if (!res.success) {
+    if (!res.success && res.errorCode !== 'NOT_FOUND') {
       return extractHtmlFallback(normalizedUrl);
     }
     return res;
@@ -1040,6 +1145,5 @@ export async function extractAiConversation(url: string): Promise<ApiExtractResp
     return extractGemini(normalizedUrl);
   }
 
-  // Generic or Perplexity
   return extractHtmlFallback(normalizedUrl);
 }

@@ -51,57 +51,73 @@ fun MainNavigation() {
         }
     }
 
-    // Real-time Ban Check loop when user is inside the app: checks direct Supabase REST & API
+    // Real-time Ban, Verification & Presence Check loop when user is inside the app
     LaunchedEffect(currentStage) {
         if (currentStage == AppStage.MAIN) {
+            var lastTouchMs = 0L
             while (isActive) {
-                val email = UserPreferences.getUserEmail(context).trim()
-                if (email.isNotBlank() && !email.equals("priyalkumar01@gmail.com", ignoreCase = true)) {
+                val email = UserPreferences.getUserEmail(context).trim().lowercase()
+                val isOwner = email == "priyalkumar06@gmail.com" || email == "priyalkumar01@gmail.com"
+                val nowMs = System.currentTimeMillis()
+                val shouldTouch = nowMs - lastTouchMs >= 25_000L
+                if (shouldTouch) lastTouchMs = nowMs
+
+                if (email.isNotBlank()) {
                     try {
                         withContext(Dispatchers.IO) {
                             val encodedEmail = URLEncoder.encode(email, "UTF-8")
                             var isUserBanned = false
+                            var forceLogout = false
                             var reasonText = "Violation of Qwik Save Terms & Conditions (such as providing false details or unauthorized usage)."
 
-                            // 1. Direct Supabase Query for 0-latency instant ban check
+                            // 1. Unified API check (checks Supabase live, verified status, ban status & updates last_login_at)
+                            var apiChecked = false
                             try {
-                                val sbUrl = URL("https://trfpjmtmsmzljcssvxnn.supabase.co/rest/v1/users?email=eq.$encodedEmail&select=*")
-                                val sbConn = sbUrl.openConnection() as HttpURLConnection
-                                sbConn.connectTimeout = 3000
-                                sbConn.readTimeout = 3000
-                                sbConn.requestMethod = "GET"
-                                sbConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
-                                sbConn.setRequestProperty("Authorization", "Bearer sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
-                                if (sbConn.responseCode == 200) {
-                                    val text = sbConn.inputStream.bufferedReader().use { it.readText() }
-                                    val array = org.json.JSONArray(text)
-                                    if (array.length() > 0) {
-                                        val userObj = array.getJSONObject(0)
-                                        if (userObj.optBoolean("is_banned", false)) {
-                                            isUserBanned = true
-                                            val r = userObj.optString("ban_reason", "")
-                                            if (r.isNotBlank()) reasonText = r
-                                        }
+                                val touchParam = if (shouldTouch) "&touch=1" else ""
+                                val endpoint = URL("https://qwiksave.vercel.app/api/auth/check-ban?email=$encodedEmail$touchParam")
+                                val conn = endpoint.openConnection() as HttpURLConnection
+                                conn.connectTimeout = 3000
+                                conn.readTimeout = 3000
+                                conn.requestMethod = "GET"
+                                conn.setRequestProperty("Cache-Control", "no-cache")
+                                if (conn.responseCode == 200) {
+                                    apiChecked = true
+                                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                                    val json = JSONObject(text)
+                                    if (!isOwner && json.optBoolean("isBanned", false)) {
+                                        isUserBanned = true
+                                        val r = json.optString("reason", "")
+                                        if (r.isNotBlank()) reasonText = r
+                                    } else if (!isOwner && json.optBoolean("forceLogout", false)) {
+                                        forceLogout = true
                                     }
                                 }
                             } catch (_: Exception) {}
 
-                            // 2. Fallback to API check
-                            if (!isUserBanned) {
+                            // 2. Direct Supabase fallback if backend API wasn't reachable
+                            if (!apiChecked && !isOwner) {
                                 try {
-                                    val endpoint = URL("https://qwiksave.vercel.app/api/auth/check-ban?email=$encodedEmail")
-                                    val conn = endpoint.openConnection() as HttpURLConnection
-                                    conn.connectTimeout = 3000
-                                    conn.readTimeout = 3000
-                                    conn.requestMethod = "GET"
-                                    conn.setRequestProperty("Cache-Control", "no-cache")
-                                    if (conn.responseCode == 200) {
-                                        val text = conn.inputStream.bufferedReader().use { it.readText() }
-                                        val json = JSONObject(text)
-                                        if (json.optBoolean("isBanned", false)) {
-                                            isUserBanned = true
-                                            val r = json.optString("reason", "")
-                                            if (r.isNotBlank()) reasonText = r
+                                    val sbUrl = URL("https://trfpjmtmsmzljcssvxnn.supabase.co/rest/v1/users?email=ilike.$encodedEmail&select=*")
+                                    val sbConn = sbUrl.openConnection() as HttpURLConnection
+                                    sbConn.connectTimeout = 3000
+                                    sbConn.readTimeout = 3000
+                                    sbConn.requestMethod = "GET"
+                                    sbConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                                    sbConn.setRequestProperty("Authorization", "Bearer sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                                    if (sbConn.responseCode == 200) {
+                                        val text = sbConn.inputStream.bufferedReader().use { it.readText() }
+                                        val array = org.json.JSONArray(text)
+                                        if (array.length() == 0) {
+                                            forceLogout = true
+                                        } else {
+                                            val userObj = array.getJSONObject(0)
+                                            if (userObj.optBoolean("is_banned", false)) {
+                                                isUserBanned = true
+                                                val r = userObj.optString("ban_reason", "")
+                                                if (r.isNotBlank()) reasonText = r
+                                            } else if (!userObj.optBoolean("verified", false)) {
+                                                forceLogout = true
+                                            }
                                         }
                                     }
                                 } catch (_: Exception) {}
@@ -112,13 +128,18 @@ fun MainNavigation() {
                                     UserPreferences.clearAuth(context)
                                     banReason = reasonText
                                 }
+                            } else if (forceLogout) {
+                                withContext(Dispatchers.Main) {
+                                    UserPreferences.clearAuth(context)
+                                    currentStage = AppStage.ONBOARDING
+                                }
                             }
                         }
                     } catch (_: Exception) {
                         // Offline or transient network glitch, keep going
                     }
                 }
-                delay(5000) // Poll every 5 seconds for instantaneous real-time ban enforcement
+                delay(3000) // Poll every 3 seconds for instantaneous real-time ban & verification enforcement
             }
         }
     }

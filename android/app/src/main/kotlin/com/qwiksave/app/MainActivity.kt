@@ -103,53 +103,82 @@ class MainActivity : ComponentActivity() {
             if (email.isNotBlank()) {
                 UserPreferences.saveVerifiedAuth(this, finalName, email, provider, finalAge, finalGender)
 
-                // 1. Async sync to Supabase GoTrue Auth (/auth/v1/signup)
+                // Unified sync to Qwik Save backend + Supabase (GoTrue Auth + public.users)
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    val cleanEmail = email.trim().lowercase()
+                    val cleanProvider = provider.trim().lowercase()
+                    var backendSynced = false
                     try {
-                        val authUrl = java.net.URL("https://trfpjmtmsmzljcssvxnn.supabase.co/auth/v1/signup")
-                        val authConn = authUrl.openConnection() as java.net.HttpURLConnection
-                        authConn.requestMethod = "POST"
-                        authConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
-                        authConn.setRequestProperty("Content-Type", "application/json")
-                        authConn.doOutput = true
-                        val authPayload = org.json.JSONObject().apply {
-                            put("email", email.trim().lowercase())
-                            put("password", "QwikSave_${email.trim().lowercase().hashCode()}_Secure!")
-                            put("data", org.json.JSONObject().apply {
-                                put("name", finalName)
-                                put("age", finalAge)
-                                put("gender", finalGender)
-                                put("provider", provider.trim().lowercase())
-                            })
+                        val syncUrl = java.net.URL("https://qwiksave.vercel.app/api/auth/sync")
+                        val syncConn = syncUrl.openConnection() as java.net.HttpURLConnection
+                        syncConn.connectTimeout = 5000
+                        syncConn.readTimeout = 5000
+                        syncConn.requestMethod = "POST"
+                        syncConn.setRequestProperty("Content-Type", "application/json")
+                        syncConn.doOutput = true
+                        val syncPayload = org.json.JSONObject().apply {
+                            put("name", finalName)
+                            put("email", cleanEmail)
+                            put("provider", cleanProvider)
+                            if (finalAge in 1..100) put("age", finalAge)
+                            put("source", "android")
                         }
-                        authConn.outputStream.use { it.write(authPayload.toString().toByteArray(Charsets.UTF_8)) }
-                        authConn.responseCode
+                        syncConn.outputStream.use { it.write(syncPayload.toString().toByteArray(Charsets.UTF_8)) }
+                        if (syncConn.responseCode in 200..299) {
+                            backendSynced = true
+                        }
                     } catch (_: Exception) {}
 
-                    // 2. Async sync to Supabase public.users table
-                    try {
-                        val url = java.net.URL("https://trfpjmtmsmzljcssvxnn.supabase.co/rest/v1/users")
-                        val conn = url.openConnection() as java.net.HttpURLConnection
-                        conn.requestMethod = "POST"
-                        conn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
-                        conn.setRequestProperty("Authorization", "Bearer sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
-                        conn.setRequestProperty("Content-Type", "application/json")
-                        conn.setRequestProperty("Prefer", "resolution=merge-duplicates")
-                        conn.doOutput = true
-                        val payload = org.json.JSONObject().apply {
-                            put("id", "usr_${System.currentTimeMillis()}_${(1000..9999).random()}")
-                            put("name", finalName)
-                            put("age", finalAge)
-                            put("gender", finalGender)
-                            put("email", email.trim().lowercase())
-                            put("provider", provider.trim().lowercase())
-                            put("verified", true)
-                            put("role", if (email.trim().equals("priyalkumar01@gmail.com", ignoreCase = true)) "owner" else "user")
-                            put("is_banned", false)
-                        }
-                        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                        conn.responseCode
-                    } catch (_: Exception) {}
+                    if (!backendSynced) {
+                        try {
+                            val authUrl = java.net.URL("https://trfpjmtmsmzljcssvxnn.supabase.co/auth/v1/signup")
+                            val authConn = authUrl.openConnection() as java.net.HttpURLConnection
+                            authConn.requestMethod = "POST"
+                            authConn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                            authConn.setRequestProperty("Content-Type", "application/json")
+                            authConn.doOutput = true
+                            val authPayload = org.json.JSONObject().apply {
+                                put("email", cleanEmail)
+                                put("password", "QwikSave_${cleanEmail.hashCode()}_Secure!")
+                                put("data", org.json.JSONObject().apply {
+                                    put("name", finalName)
+                                    put("age", finalAge)
+                                    put("provider", cleanProvider)
+                                    put("source", "android")
+                                    put("verified", true)
+                                })
+                            }
+                            authConn.outputStream.use { it.write(authPayload.toString().toByteArray(Charsets.UTF_8)) }
+                            authConn.responseCode
+                        } catch (_: Exception) {}
+
+                        try {
+                            val nowIso = java.time.Instant.now().toString()
+                            val url = java.net.URL("https://trfpjmtmsmzljcssvxnn.supabase.co/rest/v1/users")
+                            val conn = url.openConnection() as java.net.HttpURLConnection
+                            conn.requestMethod = "POST"
+                            conn.setRequestProperty("apikey", "sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                            conn.setRequestProperty("Authorization", "Bearer sb_publishable_PcEuGfpHy_1Hn7Ou-juSeA_VtvTjvCv")
+                            conn.setRequestProperty("Content-Type", "application/json")
+                            conn.setRequestProperty("Prefer", "resolution=merge-duplicates")
+                            conn.doOutput = true
+                            val isOwner = cleanEmail == "priyalkumar06@gmail.com" || cleanEmail == "priyalkumar01@gmail.com"
+                            val payload = org.json.JSONObject().apply {
+                                put("id", "usr_${System.currentTimeMillis()}_${(1000..9999).random()}")
+                                put("name", finalName)
+                                put("age", finalAge)
+                                put("email", cleanEmail)
+                                put("provider", cleanProvider)
+                                put("verified", true)
+                                put("role", if (isOwner) "owner" else "user")
+                                put("is_banned", false)
+                                put("created_at", nowIso)
+                                put("last_login_at", nowIso)
+                            }
+                            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                            conn.responseCode
+                        } catch (_: Exception) {}
+                    }
                 }
 
                 android.widget.Toast.makeText(this, "Welcome, $finalName! Verified via ${provider.replaceFirstChar { it.uppercase() }} ✓", android.widget.Toast.LENGTH_SHORT).show()

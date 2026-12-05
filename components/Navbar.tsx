@@ -25,6 +25,7 @@ import {
   LogOut,
   CheckCircle2,
   ShieldCheck,
+  PenTool,
 } from 'lucide-react';
 import { InstagramIcon, FacebookIcon, YouTubeIcon } from '@/components/BrandIcons';
 import { useTheme } from '@/lib/theme-context';
@@ -142,6 +143,13 @@ export function Navbar() {
       badge: 'Client-Side',
     },
     {
+      title: 'Sign Document',
+      desc: 'Extract sign, zoom preview, resize & rotate',
+      href: '/pdf-tools/sign',
+      icon: PenTool,
+      badge: 'New',
+    },
+    {
       title: 'Compress PDF File',
       desc: 'Reduce file size with smart compression',
       href: '/pdf-tools/compress',
@@ -183,6 +191,7 @@ export function Navbar() {
     '/image-to-pdf',
     '/pdf-tools',
     '/pdf-tools/merge',
+    '/pdf-tools/sign',
     '/pdf-tools/compress',
     '/pdf-tools/pdf-to-image',
     '/qr-code',
@@ -454,6 +463,8 @@ export function Navbar() {
                       </div>
                     </div>
 
+
+
                     {/* Sign Out Button */}
                     <button
                       onClick={() => {
@@ -599,6 +610,12 @@ export function Navbar() {
                 className="block px-2.5 py-1.5 rounded-[2px] text-slate-800 dark:text-[#E8EDF5] hover:bg-slate-100 dark:hover:bg-[#141D2B]"
               >
                 Merge PDF Documents
+              </Link>
+              <Link
+                href="/pdf-tools/sign"
+                className="block px-2.5 py-1.5 rounded-[2px] text-slate-800 dark:text-[#E8EDF5] hover:bg-slate-100 dark:hover:bg-[#141D2B]"
+              >
+                Sign Document
               </Link>
               <Link
                 href="/pdf-tools/compress"

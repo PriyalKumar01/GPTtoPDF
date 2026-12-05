@@ -1,14 +1,44 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   saveOrUpdateUser,
   isUserBanned,
   getSupabaseUserByEmail,
   syncUserToSupabase,
+  syncUserToSupabaseAuth,
 } from '@/lib/users-db';
 import { validateUserEmail } from '@/lib/email-validator';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const TOKEN_SECRET =
+  process.env.X_CLIENT_SECRET ||
+  process.env.GOOGLE_CLIENT_SECRET ||
+  'qwiksave_x_verification_hmac_secret';
+
+function signXVerificationToken(payload: { name: string; username: string; exp: number }): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+  const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyXVerificationToken(token: string): { name: string; username: string } | null {
+  try {
+    const [encoded, sig] = token.split('.');
+    if (!encoded || !sig) return null;
+    const expected = crypto.createHmac('sha256', TOKEN_SECRET).update(encoded).digest('base64url');
+    if (sig !== expected) return null;
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8'));
+    if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) return null;
+    return {
+      name: String(parsed.name || ''),
+      username: String(parsed.username || ''),
+    };
+  } catch {
+    return null;
+  }
+}
 
 // Configuration for OAuth Providers
 const OAUTH_CONFIG = {
@@ -22,7 +52,7 @@ const OAUTH_CONFIG = {
   },
   github: {
     authUrl: 'https://github.com/login/oauth/authorize',
-    tokenUrl: 'https://github.com/login/oauth/access_token',
+    tokenUrl: 'https://github.com/login/access_token',
     userInfoUrl: 'https://api.github.com/user',
     scope: 'read:user user:email',
     clientId: process.env.GITHUB_CLIENT_ID || '',
@@ -47,7 +77,7 @@ const OAUTH_CONFIG = {
 };
 
 /**
- * GET /api/auth?provider=google|github|facebook&redirect_uri=...
+ * GET /api/auth?provider=google|github|twitter|facebook&redirect_uri=...
  * Returns the OAuth authorization URL to initiate sign-in
  */
 export async function GET(request: NextRequest) {
@@ -61,7 +91,8 @@ export async function GET(request: NextRequest) {
   }
 
   if (!config.clientId) {
-    const providerName = provider === 'twitter' ? 'X (Twitter)' : provider.charAt(0).toUpperCase() + provider.slice(1);
+    const providerName =
+      provider === 'twitter' ? 'X (Twitter)' : provider.charAt(0).toUpperCase() + provider.slice(1);
     const envKey = provider === 'twitter' ? 'X_CLIENT_ID' : `${provider.toUpperCase()}_CLIENT_ID`;
     return NextResponse.json(
       {
@@ -116,13 +147,76 @@ export async function GET(request: NextRequest) {
 
 /**
  * POST /api/auth
- * Exchanges authorization code for user info OR processes direct verified email login
+ * Exchanges authorization code for verified user info and persists to both
+ * Supabase public.users and Supabase GoTrue Auth (auth.users).
  */
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const rawProv = (body.provider || 'google').toLowerCase();
-    const prov = (rawProv === 'x' ? 'twitter' : rawProv);
+    const prov = rawProv === 'x' ? 'twitter' : rawProv;
+    const source: 'website' | 'android' = body.source === 'android' ? 'android' : 'website';
+
+    // Complete verified X (Twitter) login after user supplies their primary email
+    if (prov === 'twitter-complete') {
+      const verified = verifyXVerificationToken(String(body.verificationToken || ''));
+      if (!verified) {
+        return NextResponse.json(
+          { success: false, error: 'X verification session expired. Please sign in with X again.' },
+          { status: 401 }
+        );
+      }
+
+      const email = String(body.email || '').trim().toLowerCase();
+      const emailCheck = validateUserEmail(email);
+      if (!emailCheck.valid) {
+        return NextResponse.json(
+          { success: false, error: emailCheck.reason || 'Please enter a valid primary email address.' },
+          { status: 400 }
+        );
+      }
+
+      const liveUser = await getSupabaseUserByEmail(email);
+      if (liveUser?.isBanned || isUserBanned(email)) {
+        return NextResponse.json(
+          {
+            success: false,
+            isBanned: true,
+            error: `Your account has been suspended by platform administration. Reason: ${
+              liveUser?.banReason || 'Terms of Service violation'
+            }`,
+          },
+          { status: 403 }
+        );
+      }
+
+      const finalName = String(body.name || '').trim() || verified.name || verified.username || 'X User';
+      const dbUser = saveOrUpdateUser({
+        name: finalName,
+        email,
+        provider: 'twitter',
+      });
+
+      await Promise.all([
+        syncUserToSupabase(dbUser, source),
+        syncUserToSupabaseAuth(dbUser, source),
+      ]);
+
+      return NextResponse.json({
+        success: true,
+        provider: 'twitter',
+        user: {
+          id: dbUser.id,
+          name: dbUser.name,
+          age: dbUser.age,
+          email: dbUser.email,
+          verified: true,
+        },
+        deepLink: `qwiksave://auth/callback?name=${encodeURIComponent(dbUser.name)}&email=${encodeURIComponent(
+          dbUser.email
+        )}&provider=twitter`,
+      });
+    }
 
     // Direct verified email sign-in / registration
     if (prov === 'email') {
@@ -145,7 +239,6 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Check if user is banned (live Supabase lookup)
       const liveUser = await getSupabaseUserByEmail(email);
       if (liveUser?.isBanned || isUserBanned(email)) {
         return NextResponse.json(
@@ -167,8 +260,10 @@ export async function POST(request: NextRequest) {
         provider: emailCheck.isEducational ? 'college-id' : 'email',
       });
 
-      // Ensure Supabase finishes persisting user before returning response (prevents Vercel early termination)
-      await syncUserToSupabase(dbUser);
+      await Promise.all([
+        syncUserToSupabase(dbUser, source),
+        syncUserToSupabaseAuth(dbUser, source),
+      ]);
 
       return NextResponse.json({
         success: true,
@@ -190,7 +285,10 @@ export async function POST(request: NextRequest) {
     const { code, redirectUri } = body;
 
     if (!config || !code) {
-      return NextResponse.json({ success: false, error: 'Missing authorization code or provider' }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: 'Missing authorization code or provider' },
+        { status: 400 }
+      );
     }
 
     if (!config.clientId || !config.clientSecret) {
@@ -205,6 +303,7 @@ export async function POST(request: NextRequest) {
 
     let userName = '';
     let userEmail = '';
+    let xUsername = '';
 
     if (prov === 'google') {
       const tokenRes = await fetch(config.tokenUrl, {
@@ -228,10 +327,16 @@ export async function POST(request: NextRequest) {
         headers: { Authorization: `Bearer ${tokenData.access_token}` },
       });
       const userData = await userRes.json();
+      if (userData.verified_email === false) {
+        return NextResponse.json(
+          { success: false, error: 'Only verified Google accounts are permitted.' },
+          { status: 403 }
+        );
+      }
       userName = userData.name || userData.given_name || 'Google User';
       userEmail = userData.email || '';
     } else if (prov === 'github') {
-      const tokenRes = await fetch(config.tokenUrl, {
+      const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -258,23 +363,30 @@ export async function POST(request: NextRequest) {
       });
       const userData = await userRes.json();
       userName = userData.name || userData.login || 'GitHub User';
-
-      // If email is private, fetch primary email
       userEmail = userData.email || '';
-      if (!userEmail) {
-        try {
-          const emailsRes = await fetch('https://api.github.com/user/emails', {
-            headers: {
-              Authorization: `Bearer ${tokenData.access_token}`,
-              'User-Agent': 'QwikSave-App',
-            },
-          });
-          const emails = await emailsRes.json();
-          if (Array.isArray(emails)) {
-            const primary = emails.find((e: any) => e.primary) || emails[0];
-            userEmail = primary?.email || `${userData.login}@users.noreply.github.com`;
-          }
-        } catch (e) {
+
+      // Fetch verified primary GitHub email
+      try {
+        const emailsRes = await fetch('https://api.github.com/user/emails', {
+          headers: {
+            Authorization: `Bearer ${tokenData.access_token}`,
+            'User-Agent': 'QwikSave-App',
+          },
+        });
+        const emails = await emailsRes.json();
+        if (Array.isArray(emails)) {
+          const verifiedPrimary = emails.find((e: any) => e.primary && e.verified);
+          const anyVerified = emails.find((e: any) => e.verified);
+          const fallback = emails.find((e: any) => e.primary) || emails[0];
+          userEmail =
+            verifiedPrimary?.email ||
+            anyVerified?.email ||
+            userEmail ||
+            fallback?.email ||
+            `${userData.login}@users.noreply.github.com`;
+        }
+      } catch {
+        if (!userEmail) {
           userEmail = `${userData.login}@users.noreply.github.com`;
         }
       }
@@ -321,17 +433,40 @@ export async function POST(request: NextRequest) {
       });
       const userData = await userRes.json();
       const userObj = userData.data || userData;
-      userName = userObj.name || userObj.username || 'X User';
+      xUsername = userObj.username || '';
+      userName = userObj.name || xUsername || 'X User';
       const providedEmail = (body.email || '').trim();
       userEmail = providedEmail || (userObj.email || '');
+
+      // If X OAuth did not provide a real email, require verified email completion step
+      if (!userEmail) {
+        const verificationToken = signXVerificationToken({
+          name: userName,
+          username: xUsername,
+          exp: Date.now() + 10 * 60 * 1000,
+        });
+        return NextResponse.json({
+          success: false,
+          needsEmail: true,
+          provider: 'twitter',
+          xProfile: {
+            name: userName,
+            username: xUsername,
+            verificationToken,
+          },
+        });
+      }
     }
 
     if (!userEmail) {
-      userEmail = `${userName.toLowerCase().replace(/[^a-z0-9]/g, '')}@${prov}.auth`;
+      return NextResponse.json(
+        { success: false, error: 'Could not retrieve a verified email address from this account.' },
+        { status: 400 }
+      );
     }
 
     // Validate email is not disposable
-    if (userEmail && !userEmail.endsWith('.auth')) {
+    if (!userEmail.endsWith('.auth')) {
       const emailCheck = validateUserEmail(userEmail);
       if (!emailCheck.valid) {
         return NextResponse.json(
@@ -360,7 +495,6 @@ export async function POST(request: NextRequest) {
     const parsedAge = body.age ? parseInt(body.age, 10) : undefined;
     const finalName = customName || userName;
 
-    // Securely persist verified user in database (data/users.json & Supabase users table)
     const dbUser = saveOrUpdateUser({
       name: finalName,
       age: parsedAge && parsedAge > 0 && parsedAge <= 100 ? parsedAge : undefined,
@@ -368,8 +502,11 @@ export async function POST(request: NextRequest) {
       provider: prov,
     });
 
-    // Ensure Supabase finishes persisting before returning response on serverless Vercel
-    await syncUserToSupabase(dbUser);
+    // Ensure BOTH Supabase public.users AND Supabase GoTrue Auth (auth.users) persist before returning
+    await Promise.all([
+      syncUserToSupabase(dbUser, source),
+      syncUserToSupabaseAuth(dbUser, source),
+    ]);
 
     if (dbUser.isBanned) {
       return NextResponse.json(

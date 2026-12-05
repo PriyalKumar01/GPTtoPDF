@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from 'react';
 import { PDFDocument, degrees, rgb, StandardFonts } from 'pdf-lib';
+import { QWIK_SAVE_BANNER_B64 } from '@/lib/qwik-save-banner-b64';
 import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { CollegeStudyPromo } from '@/components/CollegeStudyPromo';
@@ -50,7 +51,6 @@ export default function MergePdfPage() {
   const [files, setFiles] = useState<PdfFileItem[]>([]);
   const [pages, setPages] = useState<PageItem[]>([]);
   const [viewMode, setViewMode] = useState<'vertical' | 'grid' | 'files'>('vertical');
-  const [includeWatermark, setIncludeWatermark] = useState(true);
   const [isMerging, setIsMerging] = useState(false);
   const [isRenderingThumbnails, setIsRenderingThumbnails] = useState(false);
   const [mergedUrl, setMergedUrl] = useState<string | null>(null);
@@ -216,11 +216,18 @@ export default function MergePdfPage() {
         docCache.set(item.id, loadedDoc);
       }
 
-      // Embed standard font for subtle watermark if enabled
-      let watermarkFont = null;
-      if (includeWatermark) {
-        watermarkFont = await mergedPdf.embedFont(StandardFonts.HelveticaBold);
-      }
+      // Embed compulsory permanent Qwik Save brand logo watermark
+      const watermarkFont = await mergedPdf.embedFont(StandardFonts.HelveticaBold);
+      let watermarkLogoImg: any = null;
+      try {
+        const b64Part = QWIK_SAVE_BANNER_B64.split(',')[1];
+        if (b64Part) {
+          const bin = atob(b64Part);
+          const bytes = new Uint8Array(bin.length);
+          for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+          watermarkLogoImg = await mergedPdf.embedPng(bytes);
+        }
+      } catch {}
 
       // Add pages in exact user-ordered sequence with custom rotation
       for (const pageItem of pages) {
@@ -235,9 +242,19 @@ export default function MergePdfPage() {
           copiedPage.setRotation(degrees(currentRot + pageItem.rotation));
         }
 
-        // Apply subtle professional watermark if checked
-        if (includeWatermark && watermarkFont) {
-          const { width, height } = copiedPage.getSize();
+        // Compulsory subtle Qwik Save logo watermark on every merged page
+        const { width, height } = copiedPage.getSize();
+        if (watermarkLogoImg) {
+          const wmW = Math.min(200, width * 0.36);
+          const wmH = wmW * (watermarkLogoImg.height / watermarkLogoImg.width);
+          copiedPage.drawImage(watermarkLogoImg, {
+            x: (width - wmW) / 2,
+            y: (height - wmH) / 2,
+            width: wmW,
+            height: wmH,
+            opacity: 0.16,
+          });
+        } else {
           copiedPage.drawText('Qwik Save — Save in One Click', {
             x: width * 0.15,
             y: height * 0.45,
@@ -421,6 +438,54 @@ export default function MergePdfPage() {
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add More PDFs</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Top Execution & Rename Bar (immediately accessible without scrolling down) */}
+              <div className="p-3.5 mb-6 bg-slate-50 dark:bg-[#0B121E] rounded-[2px] border border-slate-200 dark:border-[#1E2C42] flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <label className="text-xs text-slate-600 dark:text-[#CBD5E1] font-semibold whitespace-nowrap">
+                    Output Filename:
+                  </label>
+                  <input
+                    type="text"
+                    value={outputFilename}
+                    onChange={(e) => setOutputFilename(e.target.value)}
+                    placeholder="merged_document.pdf"
+                    className="h-9 px-3 rounded-[2px] bg-white dark:bg-[#0F1623] border border-slate-300 dark:border-[#263448] text-xs font-medium text-slate-900 dark:text-[#E8EDF5] w-56 sm:w-64 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
+                  {mergedUrl && (
+                    <a
+                      href={mergedUrl}
+                      download={outputFilename.endsWith('.pdf') ? outputFilename : `${outputFilename}.pdf`}
+                      className="h-9 px-4 rounded-[2px] font-medium text-xs text-slate-700 dark:text-[#E8EDF5] bg-white dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-center gap-1.5 transition hover:border-blue-500"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Download Again</span>
+                    </a>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isMerging || pages.length < 2}
+                    onClick={handleMerge}
+                    className="h-9 px-5 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-[#3B82F6] hover:bg-[#2563EB] disabled:bg-slate-300 dark:disabled:bg-[#1E293B] transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                  >
+                    {isMerging ? (
+                      <>
+                        <DotLoader variant="inline" />
+                        <span>Merging {pages.length} Pages</span>
+                      </>
+                    ) : (
+                      <>
+                        <FileCheck className="w-4 h-4" />
+                        <span>Merge {pages.length} Pages & Download</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -655,69 +720,6 @@ export default function MergePdfPage() {
                 </div>
               )}
 
-              {/* Watermark Preference & Filename Bar */}
-              <div className="p-3.5 mb-4 bg-slate-50 dark:bg-[#0B121E] rounded-[2px] border border-slate-200 dark:border-[#1E2C42] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <label className="flex items-center gap-2.5 cursor-pointer text-xs font-medium text-slate-700 dark:text-[#CBD5E1]">
-                  <input
-                    type="checkbox"
-                    checked={includeWatermark}
-                    onChange={(e) => setIncludeWatermark(e.target.checked)}
-                    className="w-4 h-4 rounded-[2px] border-slate-300 dark:border-[#263448] text-blue-600 focus:ring-blue-500 cursor-pointer"
-                  />
-                  <span>Add Subtle &quot;Qwik Save&quot; Brand Watermark on Merged Pages (Subtle Opacity)</span>
-                </label>
-
-                <div className="flex items-center gap-2">
-                  <label className="text-xs text-slate-500 dark:text-[#94A3B8] font-medium whitespace-nowrap">
-                    Filename:
-                  </label>
-                  <input
-                    type="text"
-                    value={outputFilename}
-                    onChange={(e) => setOutputFilename(e.target.value)}
-                    className="h-8 px-2.5 rounded-[2px] bg-white dark:bg-[#0F1623] border border-slate-300 dark:border-[#263448] text-xs text-slate-900 dark:text-[#E8EDF5] w-48 sm:w-56 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              {/* Bottom Execution Bar */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-slate-200 dark:border-[#263448]">
-                <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
-                  {pages.length} pages will be merged in the exact top-to-bottom sequence displayed above.
-                </p>
-
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  {mergedUrl && (
-                    <a
-                      href={mergedUrl}
-                      download={outputFilename}
-                      className="h-10 px-4 rounded-[2px] font-medium text-xs text-slate-700 dark:text-[#E8EDF5] bg-slate-100 dark:bg-[#111A29] border border-slate-200 dark:border-[#263448] flex items-center justify-center gap-1.5 transition"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>Download Again</span>
-                    </a>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={isMerging || pages.length < 2}
-                    onClick={handleMerge}
-                    className="h-10 px-6 rounded-[2px] font-semibold text-xs sm:text-sm text-white bg-[#3B82F6] hover:bg-[#2563EB] disabled:bg-slate-300 dark:disabled:bg-[#1E293B] transition flex items-center justify-center gap-2 shadow-xs"
-                  >
-                    {isMerging ? (
-                      <>
-                        <DotLoader variant="inline" />
-                        <span>Merging {pages.length} Pages</span>
-                      </>
-                    ) : (
-                      <>
-                        <FileCheck className="w-4 h-4" />
-                        <span>Merge {pages.length} Pages & Download</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
             </div>
           </section>
         )}

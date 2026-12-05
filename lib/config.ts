@@ -117,6 +117,18 @@ export const APP_CONFIG = {
       isPopular: true,
     },
     {
+      id: 'sign-document',
+      name: 'Sign Document',
+      shortName: 'Sign PDF',
+      href: '/pdf-tools/sign',
+      badge: 'New',
+      badgeColor: 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20',
+      description: 'Zoom & preview offer letters or PDFs, extract your exact signature from any photo or PDF, and freely move, resize & rotate.',
+      iconName: 'PenTool',
+      category: 'pdf',
+      isPopular: true,
+    },
+    {
       id: 'pdf-compress',
       name: 'Compress PDF File',
       shortName: 'Compress PDF',
