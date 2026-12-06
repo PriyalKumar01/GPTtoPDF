@@ -225,6 +225,7 @@ function AuthCallbackContent() {
               provider: resolvedProvider,
               providers: effectiveProviders,
               source,
+              accessToken: session.access_token,
               skipAuthCreation: true,
             }),
           });

@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  banUser,
   checkSupabaseAuthBanStatus,
-  saveOrUpdateUser,
-  isUserBanned,
+  DEFAULT_AUTH_BAN_REASON,
   getSupabaseUserByEmail,
+  isAuthSyncedBanReason,
+  isUserBanned,
+  sanitizeBanReason,
+  saveOrUpdateUser,
+  syncBanToSupabase,
   syncUserToSupabase,
   syncUserToSupabaseAuth,
+  verifyLiveAuthAccessToken,
 } from '@/lib/users-db';
 import { validateUserEmail } from '@/lib/email-validator';
 
@@ -32,6 +38,7 @@ export async function POST(request: NextRequest) {
     const age = body.age ? parseInt(String(body.age), 10) : undefined;
     const source: 'android' | 'website' = body.source === 'website' ? 'website' : 'android';
     const skipAuthCreation = Boolean(body.skipAuthCreation);
+    const accessToken = typeof body.accessToken === 'string' ? body.accessToken.trim() : '';
     const idToken = typeof body.idToken === 'string' && body.idToken.trim() ? body.idToken.trim() : undefined;
 
     if (!email) {
@@ -49,21 +56,48 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [liveUser, authBan] = await Promise.all([
+    const [liveUser, authBan, tokenCheck] = await Promise.all([
       getSupabaseUserByEmail(email),
       checkSupabaseAuthBanStatus(email),
+      accessToken
+        ? verifyLiveAuthAccessToken(accessToken, email)
+        : Promise.resolve({ verified: false, isBanned: false }),
     ]);
-    if (liveUser?.isBanned || authBan.isBanned || isUserBanned(email)) {
+
+    if (authBan.isBanned || tokenCheck.isBanned) {
       return NextResponse.json(
         {
           success: false,
           isBanned: true,
-          error:
-            liveUser?.banReason ||
-            'Your account has been suspended by platform administration.',
+          error: DEFAULT_AUTH_BAN_REASON,
         },
         { status: 403 }
       );
+    }
+
+    const authConfirmedActive =
+      (authBan.checked && !authBan.isBanned) || (tokenCheck.verified && !tokenCheck.isBanned);
+
+    if (liveUser?.isBanned || isUserBanned(email)) {
+      const shouldAutoUnban =
+        authConfirmedActive &&
+        (authBan.existsInAuth === false ||
+          isAuthSyncedBanReason(liveUser?.banReason) ||
+          !liveUser?.isBanned);
+
+      if (shouldAutoUnban) {
+        await syncBanToSupabase(email, false);
+        banUser(email, false);
+      } else {
+        return NextResponse.json(
+          {
+            success: false,
+            isBanned: true,
+            error: sanitizeBanReason(liveUser?.banReason),
+          },
+          { status: 403 }
+        );
+      }
     }
 
     const dbUser = saveOrUpdateUser({

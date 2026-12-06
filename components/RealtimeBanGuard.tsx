@@ -76,7 +76,8 @@ export function RealtimeBanGuard() {
             clearAuthSession();
             setBannedData({
               isBanned: true,
-              reason: 'Your account has been suspended in Supabase Authentication.',
+              reason:
+                'Your account has been suspended by Qwik Save Administration due to a Terms & Conditions violation.',
               email: storedEmail,
             });
             return;
@@ -93,7 +94,8 @@ export function RealtimeBanGuard() {
             clearAuthSession();
             setBannedData({
               isBanned: true,
-              reason: 'Your account has been suspended in Supabase Authentication.',
+              reason:
+                'Your account has been suspended by Qwik Save Administration due to a Terms & Conditions violation.',
               email: storedEmail,
             });
           }

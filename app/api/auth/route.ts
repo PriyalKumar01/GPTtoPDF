@@ -4,6 +4,7 @@ import {
   saveOrUpdateUser,
   isUserBanned,
   getSupabaseUserByEmail,
+  sanitizeBanReason,
   syncUserToSupabase,
   syncUserToSupabaseAuth,
 } from '@/lib/users-db';
@@ -182,9 +183,7 @@ export async function POST(request: NextRequest) {
           {
             success: false,
             isBanned: true,
-            error: `Your account has been suspended by platform administration. Reason: ${
-              liveUser?.banReason || 'Terms of Service violation'
-            }`,
+            error: sanitizeBanReason(liveUser?.banReason),
           },
           { status: 403 }
         );
@@ -245,9 +244,7 @@ export async function POST(request: NextRequest) {
           {
             success: false,
             isBanned: true,
-            error: `Your account has been suspended by platform administration. Reason: ${
-              liveUser?.banReason || 'Terms of Service violation'
-            }`,
+            error: sanitizeBanReason(liveUser?.banReason),
           },
           { status: 403 }
         );
@@ -483,9 +480,7 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           isBanned: true,
-          error: `Your account has been suspended by platform administration. Reason: ${
-            liveUser?.banReason || 'Terms violation'
-          }`,
+          error: sanitizeBanReason(liveUser?.banReason),
         },
         { status: 403 }
       );

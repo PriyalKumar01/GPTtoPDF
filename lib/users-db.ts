@@ -24,6 +24,28 @@ const DB_FILE = path.join(DB_DIR, 'users.json');
 export const OWNER_EMAIL = 'priyalkumar06@gmail.com';
 export const OWNER_EMAILS = ['priyalkumar06@gmail.com', 'priyalkumar01@gmail.com'];
 
+export const DEFAULT_AUTH_BAN_REASON =
+  'Your account has been suspended by Qwik Save Administration due to a Terms & Conditions violation.';
+
+export function sanitizeBanReason(reason?: string | null): string {
+  const raw = String(reason || '').trim();
+  if (!raw || /supabase/i.test(raw)) {
+    return DEFAULT_AUTH_BAN_REASON;
+  }
+  return raw;
+}
+
+export function isAuthSyncedBanReason(reason?: string | null): boolean {
+  const raw = String(reason || '').trim().toLowerCase();
+  if (!raw) return true;
+  return (
+    raw.includes('supabase') ||
+    raw.includes('qwik save administration') ||
+    raw.includes('platform administration') ||
+    raw === DEFAULT_AUTH_BAN_REASON.toLowerCase()
+  );
+}
+
 export function isOwnerEmail(email?: string | null): boolean {
   if (!email) return false;
   return OWNER_EMAILS.includes(email.toLowerCase().trim());
@@ -293,6 +315,54 @@ export async function checkSupabaseAuthBanStatus(email: string): Promise<{
     return { checked: false, isBanned: false };
   } catch {
     return { checked: false, isBanned: false };
+  }
+}
+
+/**
+ * Verifies a user-supplied Supabase access_token directly against GoTrue /auth/v1/user.
+ * Succeeds even without SUPABASE_SERVICE_ROLE_KEY and proves the user is currently active & unbanned.
+ */
+export async function verifyLiveAuthAccessToken(
+  accessToken: string,
+  expectedEmail: string
+): Promise<{ verified: boolean; isBanned: boolean }> {
+  const { url, anonKey } = getSupabaseConfig();
+  const cleanEmail = expectedEmail.toLowerCase().trim();
+  if (!url || !anonKey || !accessToken || !cleanEmail) {
+    return { verified: false, isBanned: false };
+  }
+
+  try {
+    const res = await fetch(`${url}/auth/v1/user`, {
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      cache: 'no-store',
+    });
+
+    if (res.ok) {
+      const user = await res.json().catch(() => null);
+      const tokenEmail = String(user?.email || '').toLowerCase().trim();
+      if (tokenEmail !== cleanEmail) {
+        return { verified: false, isBanned: false };
+      }
+      const bannedUntil = user?.banned_until ? new Date(user.banned_until).getTime() : 0;
+      return {
+        verified: true,
+        isBanned: Boolean(bannedUntil && bannedUntil > Date.now()),
+      };
+    }
+
+    const errJson = await res.json().catch(() => null);
+    const code = String(errJson?.error_code || errJson?.error || '').toLowerCase();
+    const msg = String(errJson?.msg || errJson?.error_description || '').toLowerCase();
+    if (code === 'user_banned' || msg.includes('banned')) {
+      return { verified: true, isBanned: true };
+    }
+    return { verified: false, isBanned: false };
+  } catch {
+    return { verified: false, isBanned: false };
   }
 }
 
