@@ -2,13 +2,16 @@
 
 import React, { useEffect, useState, Suspense, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { saveAuthSession } from '@/lib/auth-session';
+import { Ban, FileWarning, Lock, LogOut, Mail, ShieldAlert } from 'lucide-react';
+import { clearAuthSession, saveAuthSession } from '@/lib/auth-session';
 import { getSupabaseClient } from '@/lib/supabase-client';
+import { APP_CONFIG } from '@/lib/config';
 
 function AuthCallbackContent() {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<'loading' | 'needs_email' | 'success' | 'error'>('loading');
   const [isBannedError, setIsBannedError] = useState(false);
+  const [bannedEmail, setBannedEmail] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [userData, setUserData] = useState<{ name: string; email: string; provider: string } | null>(null);
   const [xProfile, setXProfile] = useState<{
@@ -78,10 +81,20 @@ function AuthCallbackContent() {
       searchParams.get('error_description') || hashParams.get('error_description');
     const providerParam = searchParams.get('provider') || state || '';
 
+    const errorCode = searchParams.get('error_code') || hashParams.get('error_code') || '';
+
     if (error) {
       setStatus('error');
       const decoded = decodeURIComponent(errorDescription || error).replace(/\+/g, ' ');
-      setErrorMessage(decoded || 'Authentication was denied or cancelled.');
+      const lowerErr = `${error} ${errorCode} ${decoded}`.toLowerCase();
+      if (lowerErr.includes('banned') || lowerErr.includes('suspended')) {
+        setIsBannedError(true);
+        setErrorMessage(
+          'Your account has been suspended by Qwik Save Administration due to a policy violation.'
+        );
+      } else {
+        setErrorMessage(decoded || 'Authentication was denied or cancelled.');
+      }
       return;
     }
 
@@ -221,9 +234,12 @@ function AuthCallbackContent() {
             await supabase.auth.signOut().catch(() => {});
             setStatus('error');
             setIsBannedError(true);
-            localStorage.clear();
-            sessionStorage.clear();
-            setErrorMessage(syncData.error || 'Account banned.');
+            setBannedEmail(email);
+            clearAuthSession();
+            setErrorMessage(
+              syncData.error ||
+                'Violation of Qwik Save Terms & Conditions (unauthorized activity or policy breach).'
+            );
             return;
           }
 
@@ -339,9 +355,12 @@ function AuthCallbackContent() {
       } else if (data.isBanned) {
         setStatus('error');
         setIsBannedError(true);
-        localStorage.clear();
-        sessionStorage.clear();
-        setErrorMessage(data.error || 'Account banned.');
+        setBannedEmail(email);
+        clearAuthSession();
+        setErrorMessage(
+          data.error ||
+            'Violation of Qwik Save Terms & Conditions (unauthorized activity or policy breach).'
+        );
       } else {
         setXEmailError(data.error || 'Could not complete email verification.');
       }
@@ -460,23 +479,67 @@ function AuthCallbackContent() {
         {status === 'error' &&
           (isBannedError ? (
             <div className="space-y-4 animate-in fade-in duration-300">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 font-extrabold text-[11px] uppercase tracking-[0.18em] border border-rose-200">
-                BANNED • ACCESS REVOKED
+              <div className="relative w-16 h-16 mx-auto rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-600 shadow-md shadow-rose-500/15">
+                <Ban className="w-8 h-8" />
+                <span className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-white border border-rose-300 flex items-center justify-center text-rose-600">
+                  <Lock className="w-3 h-3" />
+                </span>
               </div>
-              <h2 className="text-2xl font-black text-slate-900">Account Banned</h2>
+
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-700 font-bold text-[10px] uppercase tracking-[0.2em] border border-rose-200">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                Access Restricted • Account Suspended
+              </span>
+
+              <h2 className="text-2xl font-black text-slate-900 tracking-tight">
+                Account Suspended
+              </h2>
+
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                This account has been permanently banned due to a{' '}
-                <strong className="text-rose-700">violation of our Terms &amp; Conditions</strong>.
+                Your access to <strong className="text-slate-900">{APP_CONFIG.brandName}</strong> has been revoked due to a violation of platform policies.
               </p>
-              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-left text-xs text-rose-800 leading-relaxed">
-                {errorMessage}
+
+              {bannedEmail && (
+                <div className="inline-flex items-center justify-center max-w-full px-3.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-mono text-rose-700 break-all">
+                  {bannedEmail}
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-left space-y-1">
+                <div className="flex items-center gap-1.5 text-rose-700 text-[11px] font-bold uppercase tracking-wider">
+                  <FileWarning className="w-4 h-4 shrink-0" />
+                  <span>Suspension Notice</span>
+                </div>
+                <p className="text-xs text-rose-900 leading-relaxed pl-5">
+                  {errorMessage}
+                </p>
               </div>
-              <a
-                href="/terms"
-                className="block w-full py-3.5 px-4 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-bold rounded-xl shadow-lg shadow-rose-600/20 transition-all text-sm"
+
+              <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 pt-0.5">
+                <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>
+                  Appeal or support:{' '}
+                  <a
+                    href={`mailto:${APP_CONFIG.supportEmail}`}
+                    className="text-blue-600 hover:underline font-medium"
+                  >
+                    {APP_CONFIG.supportEmail}
+                  </a>
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await getSupabaseClient().auth.signOut().catch(() => {});
+                  clearAuthSession();
+                  window.location.replace('/');
+                }}
+                className="w-full py-3.5 px-4 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-bold rounded-xl shadow-lg shadow-rose-600/25 transition-all text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
-                Review Terms &amp; Conditions and Exit
-              </a>
+                <LogOut className="w-4 h-4" />
+                <span>Exit &amp; Switch Account</span>
+              </button>
             </div>
           ) : (
             <div className="space-y-4 animate-in fade-in duration-300">

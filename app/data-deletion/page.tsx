@@ -134,7 +134,13 @@ export default function DataDeletionPage() {
                 <span>Email Subject: User Data Deletion Request</span>
               </div>
               <p className="text-xs text-slate-500">
-                Send to: <code className="text-sky-500 font-mono">priyalkumar06@gmail.com</code>
+                Send to:{' '}
+                <a
+                  href={`mailto:${APP_CONFIG.supportEmail}`}
+                  className="text-sky-500 font-mono hover:underline"
+                >
+                  {APP_CONFIG.supportEmail}
+                </a>
               </p>
               <p className="text-xs text-slate-500">
                 Include the email address associated with your Facebook or Google profile.

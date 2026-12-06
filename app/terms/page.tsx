@@ -186,7 +186,15 @@ export default function TermsPage() {
             </p>
             <div className="pt-1 flex items-center gap-2 font-mono text-xs text-slate-800 dark:text-slate-200">
               <Mail className="w-4 h-4 text-sky-500" />
-              <span>Email: priyalkumar06@gmail.com</span>
+              <span>
+                Email:{' '}
+                <a
+                  href={`mailto:${APP_CONFIG.supportEmail}`}
+                  className="text-sky-600 dark:text-sky-400 hover:underline"
+                >
+                  {APP_CONFIG.supportEmail}
+                </a>
+              </span>
             </div>
           </div>
 

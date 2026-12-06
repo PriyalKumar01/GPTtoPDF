@@ -2,9 +2,10 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
-import { Ban, ShieldAlert, FileWarning, LogOut } from 'lucide-react';
+import { Ban, ShieldAlert, FileWarning, LogOut, Mail, Lock } from 'lucide-react';
 import { clearAuthSession, getAuthSession } from '@/lib/auth-session';
 import { getSupabaseClient } from '@/lib/supabase-client';
+import { APP_CONFIG } from '@/lib/config';
 
 const OWNER_EMAILS = ['priyalkumar06@gmail.com', 'priyalkumar01@gmail.com'];
 
@@ -129,67 +130,81 @@ export function RealtimeBanGuard() {
     return null;
   }
 
-  const handleDismiss = () => {
+  const handleDismiss = async () => {
+    await getSupabaseClient().auth.signOut().catch(() => {});
     clearAuthSession();
-    window.location.replace('/terms');
+    setBannedData(null);
+    window.location.replace('/');
   };
 
   return (
     <div
-      className="fixed inset-0 z-[999999] bg-slate-950/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-[999999] bg-[#04070E]/95 backdrop-blur-2xl flex items-center justify-center p-4 overflow-y-auto"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="ban-dialog-title"
     >
-      <div className="w-full max-w-lg bg-[#0B111E] border border-rose-500/40 rounded-3xl p-7 sm:p-9 shadow-[0_0_60px_rgba(244,63,94,0.22)] text-center relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-64 h-64 bg-rose-600/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="w-full max-w-[460px] bg-[#0B111E] border border-rose-500/35 rounded-3xl p-7 sm:p-8 shadow-[0_24px_80px_rgba(244,63,94,0.24)] text-center relative overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="absolute -top-28 left-1/2 -translate-x-1/2 w-72 h-72 bg-rose-600/20 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-rose-600 via-red-500 to-rose-600" />
 
-        <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-center text-rose-400 shadow-lg shadow-rose-500/20 relative">
+        <div className="relative w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-rose-500/20 to-red-600/10 border border-rose-500/40 flex items-center justify-center text-rose-400 shadow-lg shadow-rose-500/20">
           <Ban className="w-8 h-8" />
+          <span className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#0B111E] border border-rose-500/50 flex items-center justify-center text-rose-400">
+            <Lock className="w-3 h-3" />
+          </span>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-rose-500/20 text-rose-300 font-extrabold text-[11px] uppercase tracking-[0.18em] border border-rose-500/35 mb-3">
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 text-rose-300 font-bold text-[10px] uppercase tracking-[0.2em] border border-rose-500/30 mb-3">
           <ShieldAlert className="w-3.5 h-3.5" />
-          BANNED • ACCESS REVOKED
+          Access Restricted • Account Suspended
         </span>
 
         <h2
           id="ban-dialog-title"
-          className="text-2xl sm:text-3xl font-black text-white tracking-tight mb-2"
+          className="text-2xl sm:text-[28px] font-black text-white tracking-tight mb-2"
         >
-          Account Banned
+          Account Suspended
         </h2>
 
-        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-5">
-          Your account{' '}
-          <strong className="text-rose-300 font-mono break-all">{bannedData.email}</strong>{' '}
-          has been permanently <strong className="text-white">banned</strong> due to a{' '}
-          <strong className="text-rose-300">violation of our Terms &amp; Conditions</strong>.
+        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-4">
+          Your access to <strong className="text-white">{APP_CONFIG.brandName}</strong> has been revoked due to a violation of platform policies.
         </p>
 
-        <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-left mb-5 space-y-1.5">
-          <div className="flex items-center gap-2 text-rose-300 text-xs font-bold uppercase tracking-wider">
+        <div className="inline-flex items-center justify-center max-w-full px-3.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs font-mono text-rose-300 break-all mb-5">
+          {bannedData.email}
+        </div>
+
+        <div className="p-4 rounded-2xl bg-rose-950/35 border border-rose-500/25 text-left mb-5 space-y-1.5">
+          <div className="flex items-center gap-2 text-rose-300 text-[11px] font-bold uppercase tracking-wider">
             <FileWarning className="w-4 h-4 shrink-0" />
-            <span>Violation Details</span>
+            <span>Suspension Notice</span>
           </div>
           <p className="text-xs text-rose-100/90 leading-relaxed pl-6">
             {bannedData.reason}
           </p>
         </div>
 
-        <p className="text-[11px] text-slate-400 leading-relaxed mb-6">
-          All active sessions and access to Qwik Save tools have been terminated immediately
-          in accordance with Qwik Save&apos;s Terms &amp; Conditions.
-        </p>
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 mb-6">
+          <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          <span>
+            Think this is a mistake? Contact{' '}
+            <a
+              href={`mailto:${APP_CONFIG.supportEmail}`}
+              className="text-sky-400 hover:underline font-medium"
+            >
+              {APP_CONFIG.supportEmail}
+            </a>
+          </span>
+        </div>
 
         <button
           type="button"
           onClick={handleDismiss}
-          className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-bold text-sm shadow-lg shadow-rose-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-bold text-sm shadow-lg shadow-rose-600/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
-          <span>Review Terms &amp; Conditions and Exit</span>
+          <span>Exit &amp; Switch Account</span>
         </button>
       </div>
     </div>
