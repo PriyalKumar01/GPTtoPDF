@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { X, AlertCircle } from 'lucide-react';
 import { DotLoader } from '@/components/DotLoader';
 import { UserSession } from '@/lib/use-auth';
+import { startQwikSaveOAuth } from '@/lib/supabase-oauth';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -35,21 +36,10 @@ export function AuthModal({
       setLoadingProvider(provider);
       setErrorMessage('');
 
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem(
-          'qs_auth_redirect',
-          window.location.pathname + window.location.search
-        );
-      }
-
-      const res = await fetch(`/api/auth?provider=${provider}`);
-      const data = await res.json();
-
-      if (data.success && data.authUrl && data.isConfigured !== false) {
-        window.location.href = data.authUrl;
-      } else {
+      const result = await startQwikSaveOAuth(provider);
+      if (!result.redirected) {
         setErrorMessage(
-          data.error || `Failed to initiate ${provider} sign-in. Missing credentials.`
+          result.error || `Failed to initiate ${provider} sign-in. Missing credentials.`
         );
         setLoadingProvider(null);
       }

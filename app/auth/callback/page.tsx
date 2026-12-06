@@ -3,6 +3,7 @@
 import React, { useEffect, useState, Suspense, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { saveAuthSession } from '@/lib/auth-session';
+import { getSupabaseClient } from '@/lib/supabase-client';
 
 function AuthCallbackContent() {
   const searchParams = useSearchParams();
@@ -66,17 +67,195 @@ function AuthCallbackContent() {
 
   useEffect(() => {
     if (exchangedRef.current) return;
+
+    const hashStr = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '';
+    const hashParams = new URLSearchParams(hashStr);
+
     const code = searchParams.get('code');
-    const error = searchParams.get('error');
-    const errorDescription = searchParams.get('error_description');
-    const provider = searchParams.get('provider') || searchParams.get('state') || 'google';
+    const state = searchParams.get('state');
+    const error = searchParams.get('error') || hashParams.get('error');
+    const errorDescription =
+      searchParams.get('error_description') || hashParams.get('error_description');
+    const providerParam = searchParams.get('provider') || state || '';
 
     if (error) {
       setStatus('error');
-      setErrorMessage(errorDescription || error || 'Authentication was denied or cancelled.');
+      const decoded = decodeURIComponent(errorDescription || error).replace(/\+/g, ' ');
+      setErrorMessage(decoded || 'Authentication was denied or cancelled.');
       return;
     }
 
+    const isAndroid =
+      typeof navigator !== 'undefined' &&
+      (navigator.userAgent.includes('QwikSave') ||
+        searchParams.get('source') === 'app' ||
+        sessionStorage.getItem('qs_auth_source') === 'app');
+    const source: 'android' | 'website' = isAndroid ? 'android' : 'website';
+
+    const hasSupabaseHash = Boolean(hashParams.get('access_token'));
+    const oauthMode =
+      typeof window !== 'undefined' ? sessionStorage.getItem('qs_oauth_mode') : null;
+    const isCustomFallback = Boolean(
+      code &&
+        state &&
+        ['twitter', 'github', 'google', 'facebook'].includes(state) &&
+        oauthMode !== 'supabase' &&
+        !hasSupabaseHash
+    );
+
+    // 1. Native Supabase OAuth flow (Google, GitHub, and X when enabled in Supabase)
+    if (hasSupabaseHash || oauthMode === 'supabase' || (code && !isCustomFallback)) {
+      exchangedRef.current = true;
+      (async () => {
+        try {
+          const supabase = getSupabaseClient();
+          let {
+            data: { session },
+            error: sessErr,
+          } = await supabase.auth.getSession();
+
+          if (!session && hasSupabaseHash) {
+            const accessToken = hashParams.get('access_token');
+            const refreshToken = hashParams.get('refresh_token') || '';
+            if (accessToken) {
+              const res = await supabase.auth.setSession({
+                access_token: accessToken,
+                refresh_token: refreshToken,
+              });
+              session = res.data.session;
+              sessErr = res.error;
+            }
+          }
+
+          if (!session && code) {
+            const res = await supabase.auth.exchangeCodeForSession(code);
+            session = res.data.session;
+            sessErr = res.error;
+          }
+
+          if (sessErr || !session?.user) {
+            throw new Error(sessErr?.message || 'Could not establish Supabase session.');
+          }
+
+          const sbUser = session.user;
+          const email = (sbUser.email || '').trim().toLowerCase();
+          if (!email) {
+            throw new Error('Could not retrieve a verified email address from this account.');
+          }
+
+          const appMeta = (sbUser.app_metadata || {}) as Record<string, any>;
+          const userMeta = (sbUser.user_metadata || {}) as Record<string, any>;
+          const identityProviders = Array.isArray(sbUser.identities)
+            ? sbUser.identities.map((i) => i.provider).filter(Boolean)
+            : [];
+          const appProviders = Array.isArray(appMeta.providers)
+            ? appMeta.providers.filter(Boolean)
+            : [];
+          const allProviders = Array.from(
+            new Set([
+              ...appProviders,
+              ...identityProviders,
+              ...(appMeta.provider ? [String(appMeta.provider)] : []),
+            ])
+          );
+          const storedProvider =
+            typeof window !== 'undefined' ? sessionStorage.getItem('qs_oauth_provider') : null;
+          const resolvedProvider =
+            storedProvider || appMeta.provider || allProviders[0] || 'google';
+          const effectiveProviders =
+            allProviders.length > 0 ? allProviders : [resolvedProvider];
+
+          const rawName = String(
+            userMeta.full_name ||
+              userMeta.name ||
+              userMeta.user_name ||
+              userMeta.preferred_username ||
+              ''
+          ).trim();
+          const displayName = rawName || email.split('@')[0] || 'User';
+          const avatarUrl = String(userMeta.avatar_url || userMeta.picture || '').trim();
+
+          // Standardize Supabase user_metadata cleanly (avoid redundant fields)
+          const prevPlatforms = Array.isArray(userMeta.platforms) ? userMeta.platforms : [];
+          const mergedPlatforms = Array.from(new Set([...prevPlatforms, source]));
+          const needsMetaSync =
+            userMeta.full_name !== displayName ||
+            userMeta.name !== displayName ||
+            userMeta.email !== email ||
+            userMeta.last_platform !== source ||
+            (avatarUrl && userMeta.avatar_url !== avatarUrl);
+
+          if (needsMetaSync) {
+            supabase.auth
+              .updateUser({
+                data: {
+                  name: displayName,
+                  full_name: displayName,
+                  email,
+                  email_verified: true,
+                  ...(avatarUrl ? { avatar_url: avatarUrl } : {}),
+                  last_platform: source,
+                  platforms: mergedPlatforms,
+                },
+              })
+              .catch(() => {});
+          }
+
+          // Sync to public.users without creating a duplicate email-password auth user
+          const syncRes = await fetch('/api/auth/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: sbUser.id,
+              name: displayName,
+              email,
+              provider: resolvedProvider,
+              providers: effectiveProviders,
+              source,
+              skipAuthCreation: true,
+            }),
+          });
+          const syncData = await syncRes.json().catch(() => ({}));
+
+          if (syncRes.status === 403 || syncData.isBanned) {
+            await supabase.auth.signOut().catch(() => {});
+            setStatus('error');
+            setIsBannedError(true);
+            localStorage.clear();
+            sessionStorage.clear();
+            setErrorMessage(syncData.error || 'Account banned.');
+            return;
+          }
+
+          if (!syncRes.ok || syncData.success === false) {
+            await supabase.auth.signOut().catch(() => {});
+            throw new Error(syncData.error || 'Failed to verify account.');
+          }
+
+          sessionStorage.removeItem('qs_oauth_mode');
+          sessionStorage.removeItem('qs_oauth_provider');
+
+          finalizeSuccess(
+            {
+              provider: resolvedProvider,
+              user: {
+                id: sbUser.id,
+                name: displayName,
+                email,
+              },
+            },
+            resolvedProvider
+          );
+        } catch (err: any) {
+          setStatus('error');
+          setErrorMessage(err?.message || 'Failed to verify Supabase session.');
+        }
+      })();
+      return;
+    }
+
+    // 2. Custom OAuth fallback (e.g. X/Twitter while disabled in Supabase Dashboard)
+    const provider = providerParam || 'google';
     if (!code) {
       setStatus('error');
       setErrorMessage('No authorization code was received.');
@@ -96,12 +275,6 @@ function AuthCallbackContent() {
         ? sessionStorage.getItem('qs_reg_age') || localStorage.getItem('qs_reg_age') || ''
         : '';
 
-    const isAndroid =
-      typeof navigator !== 'undefined' &&
-      (navigator.userAgent.includes('QwikSave') ||
-        searchParams.get('source') === 'app' ||
-        sessionStorage.getItem('qs_auth_source') === 'app');
-
     fetch('/api/auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -111,7 +284,7 @@ function AuthCallbackContent() {
         redirectUri,
         name: storedName,
         age: storedAge,
-        source: isAndroid ? 'android' : 'website',
+        source,
       }),
     })
       .then((res) => res.json())

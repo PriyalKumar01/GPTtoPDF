@@ -4,12 +4,14 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { Ban, ShieldAlert, FileWarning, LogOut } from 'lucide-react';
 import { clearAuthSession, getAuthSession } from '@/lib/auth-session';
+import { getSupabaseClient } from '@/lib/supabase-client';
 
 const OWNER_EMAILS = ['priyalkumar06@gmail.com', 'priyalkumar01@gmail.com'];
 
 export function RealtimeBanGuard() {
   const pathname = usePathname();
   const lastTouchRef = useRef<number>(0);
+  const lastSupabaseUserCheckRef = useRef<number>(0);
   const [bannedData, setBannedData] = useState<{
     isBanned: boolean;
     reason: string;
@@ -40,6 +42,7 @@ export function RealtimeBanGuard() {
       if (OWNER_EMAILS.includes(normalized)) return;
 
       if (data.isBanned) {
+        await getSupabaseClient().auth.signOut().catch(() => {});
         clearAuthSession();
         setBannedData({
           isBanned: true,
@@ -53,8 +56,47 @@ export function RealtimeBanGuard() {
 
       // Automatically log out any device/browser whose session is not registered or not verified in Supabase
       if (data.forceLogout || data.existsInSupabase === false || data.verified === false) {
+        await getSupabaseClient().auth.signOut().catch(() => {});
         clearAuthSession();
         document.documentElement.classList.add('qs-needs-login');
+        return;
+      }
+
+      // Periodically verify live Supabase Auth session (catches bans/deletions in Supabase Dashboard -> Auth -> Users)
+      if (now - lastSupabaseUserCheckRef.current >= 25000) {
+        lastSupabaseUserCheckRef.current = now;
+        const supabase = getSupabaseClient();
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData?.session) {
+          const { data: userData, error: userErr } = await supabase.auth.getUser();
+          const errMsg = String(userErr?.message || '').toLowerCase();
+          if (errMsg.includes('banned') || errMsg.includes('user_banned')) {
+            await supabase.auth.signOut().catch(() => {});
+            clearAuthSession();
+            setBannedData({
+              isBanned: true,
+              reason: 'Your account has been suspended in Supabase Authentication.',
+              email: storedEmail,
+            });
+            return;
+          }
+          if (userErr && (errMsg.includes('does not exist') || userErr.status === 401 || userErr.status === 403)) {
+            await supabase.auth.signOut().catch(() => {});
+            clearAuthSession();
+            document.documentElement.classList.add('qs-needs-login');
+            return;
+          }
+          const bannedUntil = (userData?.user as any)?.banned_until;
+          if (bannedUntil && new Date(bannedUntil).getTime() > Date.now()) {
+            await supabase.auth.signOut().catch(() => {});
+            clearAuthSession();
+            setBannedData({
+              isBanned: true,
+              reason: 'Your account has been suspended in Supabase Authentication.',
+              email: storedEmail,
+            });
+          }
+        }
       }
     } catch {
       // Silently ignore transient network failures

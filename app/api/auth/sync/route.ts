@@ -25,8 +25,14 @@ export async function POST(request: NextRequest) {
     const name = String(body.name || '').trim();
     const rawProvider = String(body.provider || 'google').trim().toLowerCase();
     const provider = rawProvider === 'x' ? 'twitter' : rawProvider;
+    const providersList = Array.isArray(body.providers)
+      ? body.providers.map((p: unknown) => String(p).trim().toLowerCase()).filter(Boolean)
+      : [];
+    const resolvedProvider = providersList.length > 0 ? providersList.join(' + ') : provider;
     const age = body.age ? parseInt(String(body.age), 10) : undefined;
     const source: 'android' | 'website' = body.source === 'website' ? 'website' : 'android';
+    const skipAuthCreation = Boolean(body.skipAuthCreation);
+    const idToken = typeof body.idToken === 'string' && body.idToken.trim() ? body.idToken.trim() : undefined;
 
     if (!email) {
       return NextResponse.json(
@@ -64,13 +70,17 @@ export async function POST(request: NextRequest) {
       name: name || email.split('@')[0],
       age: age && age > 0 && age <= 100 ? age : undefined,
       email,
-      provider,
+      provider: resolvedProvider,
     });
 
-    await Promise.all([
-      syncUserToSupabase(dbUser, source),
-      syncUserToSupabaseAuth(dbUser, source),
-    ]);
+    if (skipAuthCreation) {
+      await syncUserToSupabase(dbUser, source);
+    } else {
+      await Promise.all([
+        syncUserToSupabase(dbUser, source),
+        syncUserToSupabaseAuth(dbUser, source, { idToken }),
+      ]);
+    }
 
     return NextResponse.json({
       success: true,

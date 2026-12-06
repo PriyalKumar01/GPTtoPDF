@@ -15,6 +15,7 @@
   "type": "module",
   "dependencies": {
     "@distube/ytdl-core": "^4.16.12",
+    "@supabase/supabase-js": "^2.120.0",
     "@types/qrcode": "^1.5.6",
     "autoprefixer": "^10.6.2",
     "btch-downloader": "^6.4.0",

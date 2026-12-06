@@ -297,12 +297,14 @@ export async function checkSupabaseAuthBanStatus(email: string): Promise<{
 }
 
 /**
- * Ensures the user also exists in Supabase GoTrue Auth (auth.users) so they appear in
- * Supabase Dashboard -> Authentication -> Users across both Website & Android App.
+ * Ensures the user also exists in Supabase GoTrue Auth (auth.users) for fallback flows
+ * (e.g. Android native Google id_token, or X/Twitter before Supabase provider toggle is enabled).
+ * For website Google/GitHub OAuth, Supabase GoTrue handles auth.users & auth.identities natively.
  */
 export async function syncUserToSupabaseAuth(
   user: UserRecord,
-  source: 'website' | 'android' = 'website'
+  source: 'website' | 'android' = 'website',
+  options?: { idToken?: string }
 ): Promise<{ synced: boolean; method?: string; error?: string }> {
   const { url, anonKey, serviceRoleKey } = getSupabaseConfig();
   if (!url || !anonKey) return { synced: false, error: 'Missing Supabase config' };
@@ -313,20 +315,83 @@ export async function syncUserToSupabaseAuth(
     return { synced: false, error: 'Non-routable email skipped for GoTrue Auth' };
   }
 
+  // 0. If Android passed a real Google ID token, sign in via GoTrue id_token grant
+  // so Supabase creates a genuine 'google' identity in auth.identities and updates last_sign_in_at!
+  if (options?.idToken) {
+    try {
+      const idRes = await fetch(`${url}/auth/v1/token?grant_type=id_token`, {
+        method: 'POST',
+        headers: {
+          apikey: anonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          provider: 'google',
+          id_token: options.idToken,
+        }),
+      });
+      if (idRes.ok) {
+        const idJson = await idRes.json().catch(() => null);
+        const accessToken = idJson?.access_token;
+        if (accessToken) {
+          const existingMeta = idJson?.user?.user_metadata || {};
+          const prevPlatforms = Array.isArray(existingMeta.platforms) ? existingMeta.platforms : [];
+          const mergedPlatforms = Array.from(new Set([...prevPlatforms, source]));
+          await fetch(`${url}/auth/v1/user`, {
+            method: 'PUT',
+            headers: {
+              apikey: anonKey,
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              data: {
+                name: user.name,
+                full_name: user.name,
+                email: normalizedEmail,
+                email_verified: true,
+                last_platform: source,
+                platforms: mergedPlatforms,
+                ...(user.age ? { age: user.age } : {}),
+              },
+            }),
+          }).catch(() => {});
+        }
+        return { synced: true, method: 'google_id_token' };
+      }
+    } catch {}
+  }
+
   const password = deterministicAuthPassword(normalizedEmail);
   const metadata = {
     name: user.name,
     full_name: user.name,
+    email: normalizedEmail,
+    email_verified: true,
     provider: user.provider,
-    source,
-    platform: source,
     last_platform: source,
     platforms: [source],
-    verified: true,
     ...(user.age ? { age: user.age } : {}),
   };
 
-  // 1. Best path when SUPABASE_SERVICE_ROLE_KEY is configured: Admin API creates or updates confirmed user
+  // Helper to trigger a real GoTrue sign-in so last_sign_in_at is populated/updated
+  const touchGoTrueSignIn = async () => {
+    try {
+      await fetch(`${url}/auth/v1/token?grant_type=password`, {
+        method: 'POST',
+        headers: {
+          apikey: anonKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: normalizedEmail,
+          password,
+        }),
+      });
+    } catch {}
+  };
+
+  // 1. When SUPABASE_SERVICE_ROLE_KEY is configured: Admin API creates or updates confirmed user
   if (serviceRoleKey) {
     try {
       const listRes = await fetch(
@@ -351,10 +416,13 @@ export async function syncUserToSupabaseAuth(
               ? [existing.user_metadata.source]
               : [];
           const mergedPlatforms = Array.from(new Set([...prevPlatforms, source]));
-          const platformLabel =
-            mergedPlatforms.includes('website') && mergedPlatforms.includes('android')
-              ? 'website + android'
-              : source;
+          const prevProviders: string[] = Array.isArray(existing.app_metadata?.providers)
+            ? existing.app_metadata.providers
+            : existing.app_metadata?.provider
+              ? [existing.app_metadata.provider]
+              : [];
+          const mergedProviders = Array.from(new Set([...prevProviders, user.provider].filter(Boolean)));
+
           await fetch(`${url}/auth/v1/admin/users/${existing.id}`, {
             method: 'PUT',
             headers: {
@@ -367,14 +435,22 @@ export async function syncUserToSupabaseAuth(
                 ...(existing.user_metadata || {}),
                 name: user.name,
                 full_name: user.name,
-                provider: user.provider,
+                email: normalizedEmail,
+                email_verified: true,
+                provider: mergedProviders.join(' + ') || user.provider,
                 last_platform: source,
-                platform: platformLabel,
                 platforms: mergedPlatforms,
-                verified: true,
+                ...(user.age ? { age: user.age } : {}),
+              },
+              app_metadata: {
+                ...(existing.app_metadata || {}),
+                provider: existing.app_metadata?.provider || user.provider,
+                providers: mergedProviders,
               },
             }),
           }).catch(() => {});
+
+          await touchGoTrueSignIn();
           return { synced: true, method: 'admin_update' };
         }
       }
@@ -391,16 +467,17 @@ export async function syncUserToSupabaseAuth(
           password,
           email_confirm: true,
           user_metadata: metadata,
-          app_metadata: { provider: user.provider, providers: [user.provider], source },
+          app_metadata: { provider: user.provider, providers: [user.provider] },
         }),
       });
       if (adminRes.ok) {
+        await touchGoTrueSignIn();
         return { synced: true, method: 'admin_create' };
       }
     } catch {}
   }
 
-  // 2. Check if user already exists in GoTrue via password sign-in and merge platform metadata
+  // 2. Check if user already exists in GoTrue via password sign-in (updates last_sign_in_at!)
   try {
     const loginRes = await fetch(`${url}/auth/v1/token?grant_type=password`, {
       method: 'POST',
@@ -424,10 +501,6 @@ export async function syncUserToSupabaseAuth(
             ? [existingMeta.source]
             : [];
         const mergedPlatforms = Array.from(new Set([...prevPlatforms, source]));
-        const platformLabel =
-          mergedPlatforms.includes('website') && mergedPlatforms.includes('android')
-            ? 'website + android'
-            : source;
         await fetch(`${url}/auth/v1/user`, {
           method: 'PUT',
           headers: {
@@ -440,12 +513,11 @@ export async function syncUserToSupabaseAuth(
               ...existingMeta,
               name: user.name,
               full_name: user.name,
+              email: normalizedEmail,
+              email_verified: true,
               provider: user.provider,
-              source: platformLabel,
-              platform: platformLabel,
               last_platform: source,
               platforms: mergedPlatforms,
-              last_seen_at: new Date().toISOString(),
             },
           }),
         }).catch(() => {});
@@ -454,7 +526,7 @@ export async function syncUserToSupabaseAuth(
     }
   } catch {}
 
-  // 3. Create user in GoTrue Auth (/auth/v1/signup) so they appear in Supabase Auth -> Users
+  // 3. Create user in GoTrue Auth (/auth/v1/signup) as last resort
   try {
     const signupRes = await fetch(`${url}/auth/v1/signup`, {
       method: 'POST',
@@ -484,21 +556,25 @@ export async function syncUserToSupabaseAuth(
  */
 export async function syncUserToSupabase(
   user: UserRecord,
-  source: 'website' | 'android' = 'website'
+  _source: 'website' | 'android' = 'website'
 ): Promise<void> {
   const { url, key } = getSupabaseConfig();
   if (!url || !key) return;
 
   try {
-    const existingRemote = (await getSupabaseUserByEmail(user.email)) as
-      | (UserRecord & { platform?: string })
-      | null;
+    const existingRemote = await getSupabaseUserByEmail(user.email);
     const ownerRole = isOwnerEmail(user.email) ? 'owner' : existingRemote?.role || user.role || 'user';
-    const prevPlatform = String(existingRemote?.platform || '').toLowerCase();
-    const mergedPlatform =
-      prevPlatform && prevPlatform !== source && !prevPlatform.includes(source)
-        ? 'website + android'
-        : prevPlatform || source;
+
+    // Preserve multiple login providers cleanly (e.g. "google + github")
+    const prevParts = String(existingRemote?.provider || '')
+      .split(/\s*\+\s*|\s*,\s*/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const nextParts = String(user.provider || '')
+      .split(/\s*\+\s*|\s*,\s*/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const mergedProvider = Array.from(new Set([...prevParts, ...nextParts])).join(' + ') || user.provider;
 
     if (existingRemote) {
       await fetch(
@@ -513,7 +589,7 @@ export async function syncUserToSupabase(
           body: JSON.stringify({
             name: user.name,
             age: user.age || null,
-            provider: user.provider,
+            provider: mergedProvider,
             verified: user.verified,
             role: ownerRole,
             last_login_at: user.lastLoginAt,
@@ -534,7 +610,7 @@ export async function syncUserToSupabase(
           name: user.name,
           age: user.age || null,
           email: user.email.toLowerCase().trim(),
-          provider: user.provider,
+          provider: mergedProvider,
           verified: user.verified,
           role: ownerRole,
           is_banned: Boolean(user.isBanned),
@@ -544,20 +620,6 @@ export async function syncUserToSupabase(
         }),
       });
     }
-
-    // Best-effort update of optional `platform` column if added to public.users
-    await fetch(
-      `${url}/rest/v1/users?email=ilike.${encodeURIComponent(user.email.toLowerCase().trim())}`,
-      {
-        method: 'PATCH',
-        headers: {
-          apikey: key,
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ platform: mergedPlatform }),
-      }
-    ).catch(() => {});
   } catch (e) {
     console.warn('Supabase sync warning:', e);
   }

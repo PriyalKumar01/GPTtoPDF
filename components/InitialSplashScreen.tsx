@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
 import { DotLoader } from '@/components/DotLoader';
 import { AUTH_BROADCAST_CHANNEL, getAuthSession } from '@/lib/auth-session';
+import { startQwikSaveOAuth } from '@/lib/supabase-oauth';
 
 const PUBLIC_UNAUTH_ROUTES = [
   '/auth/callback',
@@ -102,20 +103,9 @@ export function InitialSplashScreen() {
       setLoadingProvider(provider);
       setErrorMessage('');
 
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem(
-          'qs_auth_redirect',
-          window.location.pathname + window.location.search
-        );
-      }
-
-      const res = await fetch(`/api/auth?provider=${provider}`);
-      const data = await res.json();
-
-      if (data.success && data.authUrl && data.isConfigured !== false) {
-        window.location.href = data.authUrl;
-      } else {
-        setErrorMessage(data.error || `Failed to initiate ${provider} sign-in.`);
+      const result = await startQwikSaveOAuth(provider);
+      if (!result.redirected) {
+        setErrorMessage(result.error || `Failed to initiate ${provider} sign-in.`);
         setLoadingProvider(null);
       }
     } catch (err: any) {

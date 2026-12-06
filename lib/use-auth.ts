@@ -6,6 +6,7 @@ import {
   clearAuthSession,
   getAuthSession,
 } from '@/lib/auth-session';
+import { getSupabaseClient } from '@/lib/supabase-client';
 
 export interface UserSession {
   id: string;
@@ -67,8 +68,13 @@ export function useAuth() {
     };
   }, [refreshUser]);
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
     if (typeof window === 'undefined') return;
+    try {
+      await getSupabaseClient().auth.signOut();
+    } catch {
+      // Ignore Supabase signOut network errors
+    }
     clearAuthSession();
     setUser(null);
     window.location.replace('/');

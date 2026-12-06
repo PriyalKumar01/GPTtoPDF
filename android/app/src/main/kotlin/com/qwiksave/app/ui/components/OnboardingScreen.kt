@@ -150,7 +150,7 @@ fun OnboardingScreen(
         )
     }
 
-    fun completeVerification(name: String, email: String, provider: String) {
+    fun completeVerification(name: String, email: String, provider: String, idToken: String? = null) {
         val dummyBuzzwords = listOf("test", "fake", "xyz", "asdf", "dummy", "admin", "null", "undefined", "anonymous", "user", "guest")
         val isDummy = { s: String -> dummyBuzzwords.any { s.trim().lowercase().contains(it) } || s.trim().length < 2 }
 
@@ -213,6 +213,7 @@ fun OnboardingScreen(
                     put("email", cleanEmail)
                     put("provider", cleanProvider)
                     if (finalAge in 1..100) put("age", finalAge)
+                    if (!idToken.isNullOrBlank()) put("idToken", idToken)
                     put("source", "android")
                 }
                 syncConn.outputStream.use { it.write(syncPayload.toString().toByteArray(Charsets.UTF_8)) }
@@ -532,8 +533,9 @@ fun OnboardingScreen(
             val account = task.getResult(ApiException::class.java)
             val email = account.email ?: ""
             val displayName = account.displayName ?: ""
+            val idToken = account.idToken
             if (email.isNotBlank()) {
-                completeVerification(displayName.ifBlank { nameInput }, email, "google")
+                completeVerification(displayName.ifBlank { nameInput }, email, "google", idToken)
             } else {
                 Toast.makeText(context, "Google Sign-In did not return an email.", Toast.LENGTH_SHORT).show()
             }
